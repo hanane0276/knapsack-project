@@ -12,5 +12,5 @@ runner
 # Python cache
 __pycache__/
 
-# large dataset files
-data/datasets/items_*.csv
+# large dataset files (n >= 1000)
+data/datasets/items_n[1-9]*.csv
