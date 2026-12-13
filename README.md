@@ -87,40 +87,58 @@ With no arguments, the program runs a quick test on the n=10 data (first instanc
 
 A program built this way has no optimization, so it prints a warning: **those times are not official and must not be used in the report.**
 
-You can also give the data files and options:
+You can also run one size only, giving the two data files and options:
 
 ```
 bfs.exe data/datasets/instances_n0010.csv data/datasets/items_n0010.csv --per-family 2 --out results/test.txt
 ```
+
+Or all sizes at once with `--all` (results saved in `results/<algorithm>_results.txt`).
 
 | Option | Meaning | Default |
 |---|---|---|
 | `--per-family K` | run only the first K instances of each family (0 = all) | 3 |
 | `--time-limit S` | time limit in seconds for one run | 10 |
 | `--reps R` | repetitions used to average the time | 3 |
-| `--out FILE` | write the results to FILE instead of the screen | screen |
+| `--all` | run every size in `data/datasets/` and save `results/<algorithm>_results.txt` | one size |
+| `--out FILE` | write the results to FILE instead of the screen | screen (`--all`: results folder) |
+| `--no-stop` | with `--all`: do not stop when a whole size fails | stop |
 | `--no-items` | do not print the selected items | print them |
 
 (With no arguments at all the defaults are 1 instance per family and 1 repetition.) Use `--out` instead of `>` in PowerShell: its `>` saves the file in UTF-16.
 
 ## Official experiments
 
-The official results are produced **once, by one person, on one laptop**, so all times are comparable. They must come from the optimized build:
+The official results are produced **once, by one person, on one laptop**, so all times are comparable. They must come from an **optimized build** (`-O2`; the Run button does not optimize).
+
+For each algorithm, compile it with `-O2` and run it with `--all`. It goes through **every size** found in `data/datasets/` (n = 10, 20, ...) and saves everything in `results/<algorithm>_results.txt`:
 
 ```
-make
-bin/bfs.exe data/datasets/instances_n0010.csv data/datasets/items_n0010.csv --out results/bfs_n0010.txt
+g++ -O2 -std=c++17 src/greedy_weight.cpp -o bin/greedy_weight.exe
+bin\greedy_weight.exe --all
 ```
 
-Run it in the MSYS2 UCRT64 terminal (g++ and make installed with `pacman -S mingw-w64-ucrt-x86_64-gcc make`). `make` builds all 8 programs into `bin/` with `-O2`.
+Run both commands from the project folder (the one that contains `src/` and `data/`), and create the `bin/` folder first if it does not exist. Repeat for the 8 algorithms (or run `make` in the MSYS2 terminal, which builds all 8 into `bin/`).
 
-Settings used for the official runs (fill in when decided):
+If every instance of one size fails (TIMEOUT or OUT_OF_MEMORY), the program stops there, because larger sizes will fail too. Use `--no-stop` to continue anyway.
 
-- time limit: _S_ seconds
-- instances per family: _K_
-- repetitions: _R_
-- sizes of n: _list_
-- laptop: _processor, RAM, operating system, compiler_
+Settings proposed for the official runs (confirm as a team):
+
+- time limit: 60 seconds (`--time-limit 60`), the same for all 8 algorithms
+- instances per family: 3 (`--per-family 3`)
+- repetitions: 3 (`--reps 3`)
+- sizes of n: all the sizes in `data/datasets/`
+- laptop: _processor, RAM, Windows 11, g++ version, flags `-O2 -std=c++17`_
+
+A timeout only affects that one run: the program records TIMEOUT and goes on to the next instance. The stop rule above applies only when every instance of a size failed.
+
+Optional documentation run for the exhaustive algorithms, to show TIMEOUT on the larger sizes too (1 instance per family, shorter limit, no stopping):
+
+```
+bin\bfs.exe --all --no-stop --per-family 1 --time-limit 10 --out results\bfs_big_timeouts.txt
+```
+
+Each size is an independent random dataset (the n = 10 items are not the first items of n = 20), so compare sizes within the same family.
 
 ## Data format
 

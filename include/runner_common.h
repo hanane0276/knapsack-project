@@ -1,24 +1,39 @@
 #pragma once
-// Shared benchmark runner. Written once, used by all 8 algorithm programs.
-// Each algorithm file only needs:
-//     #include "../include/runner_common.h"
-//     <the algorithm function>
-//     int main(int argc, char* argv[]) { return runAlgorithm01(myFunction, "my_name", argc, argv); }
+// ============================================================================
+//  runner_common.h - the shared benchmark runner.
 //
-// Usage of the compiled program:
-//     <program> [instances.csv items.csv] [options]
-// With no arguments at all it runs a quick test: the n=10 data, 1 instance per family, 1 repetition.
-// Options:
-//     --per-family K   run only the first K instances of each family (default 3, 0 = all)
-//     --time-limit S   time limit in seconds for one run (default 10)
-//     --reps R         number of repetitions used to average the time (default 3)
-//     --out FILE       write the results to FILE instead of the screen
-//     --no-items       do not print the selected items
+//  It is written ONCE and used by all 8 algorithm programs, so every algorithm
+//  is read, timed, checked and printed in exactly the same way.
+//
+//  An algorithm file only needs to call it from its main:
+//      int main(int argc, char* argv[]) { return runAlgorithm01(bfs, "bfs", argc, argv); }
+//
+//  WHAT THE RUNNER DOES (in order):
+//    1. Reads the options typed after the program name.
+//    2. Opens the instances file and the items file.
+//    3. For each instance: reads its items, runs the algorithm (several times),
+//       measures the time, checks the answer, and prints ONE result line.
+//
+//  HOW TO USE THE PROGRAM:
+//      program                                  quick test on the n=10 data (prints on the screen)
+//      program --all [options]                  ALL sizes found in data/datasets, results saved in
+//                                               results/<algorithm>_results.txt   <- official runs
+//      program instances.csv items.csv [options]   one size only
+//  Options:
+//      --per-family K   run only the first K instances of each family (default 3, 0 = all)
+//      --time-limit S   time limit in seconds for one run               (default 10)
+//      --reps R         how many times each run is repeated and averaged (default 3)
+//      --out FILE       write the results to FILE (with --all the default is results/<algorithm>_results.txt)
+//      --no-items       do not print the selected items
+//      --no-stop        with --all: do not stop when a whole size fails (TIMEOUT / OUT_OF_MEMORY on every instance)
+// ============================================================================
 #include "knapsack.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -27,7 +42,7 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
+#ifdef _WIN32            // Windows-only code (memory measurement and big stack)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -37,320 +52,483 @@
 #include <sys/resource.h>
 #endif
 
-namespace rc {
+using std::string;
+using std::vector;
 
-using Fn01 = Result01 (*)(const std::vector<Item>&, int, double);
-using FnFrac = ResultFrac (*)(const std::vector<Item>&, int);
+// ----------------------------------------------------------------------------
+// 1. The algorithm to run, and the settings
+// ----------------------------------------------------------------------------
 
-struct Job {
-    Fn01 f01;
-    FnFrac ffrac;
-    std::string name;
+// A pointer to an algorithm function (this is how we pass "bfs" or "greedyRatio" to the runner).
+typedef Result01 (*Function01)(const vector<Item>&, int, double);
+typedef ResultFrac (*FunctionFrac)(const vector<Item>&, int);
+
+// Exactly one of the two functions is set.
+struct Algorithm {
+    string name;
+    Function01 f01;        // set for the five 0/1 algorithms
+    FunctionFrac ffrac;    // set for the three Fractional algorithms
+};
+
+struct Settings {
+    string instancesFile;
+    string itemsFile;
+    string outFile;            // empty = print on the screen
+    int perFamily = 3;
+    double timeLimit = 10.0;
+    int reps = 3;
+    bool showItems = true;
+    bool allSizes = false;     // --all: go through every size in the data folder
+    bool stopWhenAllFail = true;
+    string dataFolder;         // used by --all
+};
+
+// What we learn from running one instance.
+struct Outcome {
+    string status;             // OK, TIMEOUT, OUT_OF_MEMORY, NOT_IMPLEMENTED
+    double timeMs = 0;         // average time (only when status is OK)
+    string value;              // total value as text
+    string valid = "-";        // YES / NO: is the answer consistent?
+    string items = "-";        // selected items as text
+};
+
+// ----------------------------------------------------------------------------
+// 2. Small helper functions
+// ----------------------------------------------------------------------------
+
+// Windows files end each line with \r\n. getline removes the \n but leaves the \r: remove it.
+inline void removeCarriageReturn(string& s) {
+    while (!s.empty() && (s.back() == '\r' || s.back() == '\n')) s.pop_back();
+}
+
+// Cuts "a,b,c" into {"a","b","c"}.
+inline vector<string> splitByComma(const string& line) {
+    vector<string> parts;
+    string piece;
+    std::stringstream ss(line);
+    while (std::getline(ss, piece, ',')) parts.push_back(piece);
+    return parts;
+}
+
+// Turns a number into text, for example formatNumber(3.14159, "%.2f") gives "3.14".
+inline string formatNumber(double v, const char* format) {
+    char buffer[64];
+    snprintf(buffer, sizeof(buffer), format, v);
+    return buffer;
+}
+
+// Looks for the data folder from the project folder, from src/ or from bin/.
+inline string findDataFolder() {
+    const char* folders[] = {"data/datasets/", "../data/datasets/", "../../data/datasets/"};
+    for (const char* folder : folders) {
+        std::error_code ec;
+        if (std::filesystem::is_directory(folder, ec)) return folder;
+    }
+    return "";
+}
+
+// Looks for one dataset file inside the data folder.
+inline string findDataFile(const string& fileName) {
+    string folder = findDataFolder();
+    if (folder.empty()) return "";
+    string path = folder + fileName;
+    std::ifstream test(path);
+    return test ? path : "";
+}
+
+// One benchmark size = one instances file + one items file.
+struct SizeFiles {
+    int n;
+    string instances;
+    string items;
+};
+
+// Finds every pair instances_nXXXX.csv / items_nXXXX.csv in the folder, sorted by n.
+// (Files like instances_n2500_1.csv are ignored: only digits are allowed after the "n".)
+inline vector<SizeFiles> listSizes(const string& folder) {
+    vector<SizeFiles> sizes;
+    const string prefix = "instances_n", suffix = ".csv";
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
+        string name = entry.path().filename().string();
+        if (name.size() <= prefix.size() + suffix.size()) continue;
+        if (name.compare(0, prefix.size(), prefix) != 0) continue;
+        if (name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
+        string digits = name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+        if (digits.empty() || digits.find_first_not_of("0123456789") != string::npos) continue;
+
+        string itemsPath = folder + "items_n" + digits + ".csv";
+        std::ifstream test(itemsPath);
+        if (!test) {
+            std::cerr << "Skipping n=" << atoi(digits.c_str()) << ": " << itemsPath << " not found\n";
+            continue;
+        }
+        sizes.push_back({atoi(digits.c_str()), folder + name, itemsPath});
+    }
+    std::sort(sizes.begin(), sizes.end(), [](const SizeFiles& a, const SizeFiles& b) { return a.n < b.n; });
+    return sizes;
+}
+
+// Peak memory used by this program so far, in KB. It never goes down.
+inline long peakMemoryKB() {
+#ifdef _WIN32
+    // Ask Windows. (We look the function up at run time so no extra library is needed.)
+    typedef BOOL(WINAPI * MemoryFunction)(HANDLE, PPROCESS_MEMORY_COUNTERS, DWORD);
+    HMODULE kernel = GetModuleHandleA("kernel32.dll");
+    if (!kernel) return -1;
+    MemoryFunction getMemory = reinterpret_cast<MemoryFunction>(
+        reinterpret_cast<void*>(GetProcAddress(kernel, "K32GetProcessMemoryInfo")));
+    if (!getMemory) return -1;
+    PROCESS_MEMORY_COUNTERS info;
+    info.cb = sizeof(info);
+    if (!getMemory(GetCurrentProcess(), &info, sizeof(info))) return -1;
+    return (long)(info.PeakWorkingSetSize / 1024);
+#else
+    struct rusage usage;
+    getrusage(RUSAGE_SELF, &usage);
+    return usage.ru_maxrss;     // already in KB on Linux
+#endif
+}
+
+// ----------------------------------------------------------------------------
+// 3. Checking an answer
+//    An algorithm can print the right value but return the wrong items.
+//    So we recompute the value and the weight from the returned items.
+// ----------------------------------------------------------------------------
+
+// 0/1 Knapsack: the items must be real, used once, fit in W, and add up to the value.
+inline void check01(const vector<Item>& items, int W, const Result01& result, bool showItems, Outcome& out) {
+    int n = (int)items.size();
+    vector<char> used(n + 1, 0);
+    long long totalValue = 0, totalWeight = 0;
+    bool ok = true;
+
+    for (int id : result.selected) {
+        if (id < 1 || id > n || used[id]) { ok = false; continue; }   // unknown or repeated item
+        used[id] = 1;
+        totalValue += items[id - 1].value;
+        totalWeight += items[id - 1].weight;
+    }
+    if (totalWeight > W) ok = false;                 // does not fit in the bag
+    if (totalValue != result.value) ok = false;      // items do not add up to the value
+
+    out.value = std::to_string(result.value);
+    out.valid = ok ? "YES" : "NO";
+    if (showItems) {
+        string text;
+        for (size_t i = 0; i < result.selected.size(); i++) {
+            if (i > 0) text += ";";
+            text += std::to_string(result.selected[i]);
+        }
+        out.items = text.empty() ? "none" : text;
+    }
+}
+
+// Fractional Knapsack: one fraction per item (0 to 1), fits in W, adds up to the value.
+inline void checkFrac(const vector<Item>& items, int W, const ResultFrac& result, bool showItems, Outcome& out) {
+    int n = (int)items.size();
+    bool ok = ((int)result.fractions.size() == n);
+    double totalValue = 0, totalWeight = 0;
+    string text;
+
+    if (ok) {
+        for (int i = 0; i < n; i++) {
+            double f = result.fractions[i];
+            if (f < -1e-9 || f > 1 + 1e-9) ok = false;
+            totalValue += f * items[i].value;
+            totalWeight += f * items[i].weight;
+            if (showItems && f > 0) {
+                if (!text.empty()) text += ";";
+                text += std::to_string(items[i].id) + ":" + formatNumber(f, "%.6g");
+            }
+        }
+        double tolerance = 1e-6 * (result.value > 1 ? result.value : 1);   // allow tiny rounding errors
+        if (totalWeight > W + 1e-6) ok = false;
+        if (totalValue - result.value > tolerance || result.value - totalValue > tolerance) ok = false;
+    }
+
+    out.value = formatNumber(result.value, "%.6f");
+    out.valid = ok ? "YES" : "NO";
+    if (showItems) out.items = text.empty() ? "none" : text;
+}
+
+// ----------------------------------------------------------------------------
+// 4. Running the algorithm on ONE instance
+// ----------------------------------------------------------------------------
+inline Outcome runOneInstance(const Algorithm& algo, const vector<Item>& items, int W, const Settings& s) {
+    Outcome out;
+    double totalMs = 0;
+
+    for (int rep = 0; rep < s.reps; rep++) {
+        Result01 result01;
+        ResultFrac resultFrac;
+        string status = "OK";
+        double ms = 0;
+
+        try {
+            auto start = std::chrono::steady_clock::now();
+            if (algo.f01) {
+                result01 = algo.f01(items, W, s.timeLimit);
+                status = result01.status;
+            } else {
+                resultFrac = algo.ffrac(items, W);
+                status = resultFrac.status;
+            }
+            auto stop = std::chrono::steady_clock::now();
+            ms = std::chrono::duration<double, std::milli>(stop - start).count();
+        } catch (const std::bad_alloc&) {
+            status = "OUT_OF_MEMORY";          // the algorithm asked for more memory than available
+        }
+
+        if (status != "OK") {                  // TIMEOUT, OUT_OF_MEMORY or NOT_IMPLEMENTED:
+            out.status = status;               // report it, leave the time empty, do not repeat
+            return out;
+        }
+
+        if (rep == 0) {                        // check the answer of the first run
+            if (algo.f01) check01(items, W, result01, s.showItems, out);
+            else          checkFrac(items, W, resultFrac, s.showItems, out);
+        }
+        totalMs += ms;
+    }
+
+    out.status = "OK";
+    out.timeMs = totalMs / s.reps;             // average over the repetitions
+    return out;
+}
+
+// ----------------------------------------------------------------------------
+// 5. Reading the options
+// ----------------------------------------------------------------------------
+inline void printUsage(const string& name) {
+    std::cerr << "Usage: " << name << " [instances.csv items.csv | --all] [--per-family K] [--time-limit S]\n"
+              << "          [--reps R] [--out FILE] [--no-items] [--no-stop]\n"
+              << "With no arguments: quick test on the n=10 data.\n"
+              << "With --all: every size in data/datasets, saved in results/" << name << "_results.txt\n";
+}
+
+// Returns false if something is wrong (a message has already been printed).
+inline bool readOptions(int argc, char* argv[], const string& name, Settings& s) {
+    if (argc == 1) {              // no arguments at all (for example the Run button): quick test
+        s.perFamily = 1;
+        s.reps = 1;
+    }
+
+    // First come the file names (none or two), then the options that start with "--".
+    int i = 1;
+    vector<string> fileNames;
+    while (i < argc && string(argv[i]).rfind("--", 0) != 0) fileNames.push_back(argv[i++]);
+
+    for (; i < argc; i++) {
+        string option = argv[i];
+        bool hasValue = (i + 1 < argc);
+        if (option == "--no-items") s.showItems = false;
+        else if (option == "--all") s.allSizes = true;
+        else if (option == "--no-stop") s.stopWhenAllFail = false;
+        else if (option == "--per-family" && hasValue) s.perFamily = atoi(argv[++i]);
+        else if (option == "--time-limit" && hasValue) s.timeLimit = atof(argv[++i]);
+        else if (option == "--reps" && hasValue) s.reps = atoi(argv[++i]);
+        else if (option == "--out" && hasValue) s.outFile = argv[++i];
+        else {
+            std::cerr << "Unknown or incomplete option: " << option << "\n";
+            printUsage(name);
+            return false;
+        }
+    }
+    if (s.reps < 1) s.reps = 1;
+
+    if (s.allSizes) {
+        if (!fileNames.empty()) {
+            std::cerr << "Do not give file names together with --all.\n";
+            printUsage(name);
+            return false;
+        }
+        s.dataFolder = findDataFolder();
+        if (s.dataFolder.empty()) {
+            std::cerr << "Cannot find the data/datasets folder. Run the program from the project folder.\n";
+            return false;
+        }
+        if (s.outFile.empty()) {     // default: results/<algorithm>_results.txt in the project folder
+            string projectFolder = s.dataFolder.substr(0, s.dataFolder.size() - string("data/datasets/").size());
+            std::error_code ec;
+            std::filesystem::create_directories(projectFolder + "results", ec);
+            s.outFile = projectFolder + "results/" + name + "_results.txt";
+        }
+    } else if (fileNames.size() == 2) {
+        s.instancesFile = fileNames[0];
+        s.itemsFile = fileNames[1];
+    } else if (fileNames.empty()) {
+        s.instancesFile = findDataFile("instances_n0010.csv");
+        s.itemsFile = findDataFile("items_n0010.csv");
+        if (s.instancesFile.empty() || s.itemsFile.empty()) {
+            std::cerr << "Cannot find data/datasets/instances_n0010.csv and items_n0010.csv.\n"
+                         "Run the program from the project folder, or give the two file paths.\n";
+            return false;
+        }
+    } else {
+        printUsage(name);
+        return false;
+    }
+    return true;
+}
+
+// ----------------------------------------------------------------------------
+// 6. The main loops
+// ----------------------------------------------------------------------------
+
+// Runs the algorithm on the instances of ONE size (one instances file + one items file).
+// Adds to `finished` (instances run) and `okRuns` (instances with status OK).
+// Returns false only if the files are broken.
+inline bool runOneSize(const Algorithm& algo, const Settings& s, const string& instancesPath,
+                       const string& itemsPath, std::ostream& out, int& finished, int& okRuns) {
+    std::ifstream instancesFile(instancesPath), itemsFile(itemsPath);
+    if (!instancesFile) { std::cerr << "Cannot open " << instancesPath << "\n"; return false; }
+    if (!itemsFile) { std::cerr << "Cannot open " << itemsPath << "\n"; return false; }
+
+    string line;
+    std::getline(instancesFile, line);   // skip the header line of each file
+    std::getline(itemsFile, line);
+
+    std::map<string, int> runsPerFamily; // how many instances of each family we already ran
+
+    // One line of the instances file = one instance.
+    while (std::getline(instancesFile, line)) {
+        removeCarriageReturn(line);
+        if (line.empty()) continue;
+
+        vector<string> fields = splitByComma(line);   // instance_id, family, n, replicate, capacity
+        if (fields.size() < 5) { std::cerr << "Bad instance line: " << line << "\n"; continue; }
+        string id = fields[0];
+        string family = fields[1];
+        int n = atoi(fields[2].c_str());
+        int W = atoi(fields[4].c_str());
+
+        bool runThisOne = (s.perFamily <= 0) || (runsPerFamily[family] < s.perFamily);
+
+        // The items of this instance are the next n lines of the items file.
+        // We must read them even if we skip the instance, to move forward in the file.
+        vector<Item> items;
+        for (int k = 0; k < n; k++) {
+            if (!std::getline(itemsFile, line)) {
+                std::cerr << "Items file ended too early at instance " << id << "\n";
+                return false;
+            }
+            if (!runThisOne) continue;
+            removeCarriageReturn(line);
+            vector<string> f = splitByComma(line);    // instance_id, item_index, weight, profit
+            if (f.size() < 4 || f[0] != id) {
+                std::cerr << "Items file does not match instance " << id << "\n";
+                return false;
+            }
+            items.push_back({atoi(f[1].c_str()), atoi(f[2].c_str()), atoi(f[3].c_str())});
+        }
+        if (!runThisOne) continue;
+        runsPerFamily[family]++;
+
+        Outcome o = runOneInstance(algo, items, W, s);
+
+        // One result line. Time and value stay empty when the status is not OK.
+        out << id << "|" << family << "|" << n << "|" << W << "|"
+            << (o.status == "OK" ? formatNumber(o.timeMs, "%.4f") : "") << "|"
+            << o.value << "|" << peakMemoryKB() << "|" << o.status << "|" << o.valid << "|" << o.items << "\n";
+        out.flush();
+
+        finished++;
+        if (o.status == "OK") okRuns++;
+        std::cerr << "[" << finished << "] " << id << " (" << family << ", n=" << n << ") -> " << o.status;
+        if (o.status == "OK") std::cerr << ", " << formatNumber(o.timeMs, "%.3f") << " ms";
+        std::cerr << "\n";
+    }
+    return true;
+}
+
+// The whole benchmark: one size (files given, or the quick test) or all sizes (--all).
+inline int runBenchmark(const Algorithm& algo, int argc, char* argv[]) {
+#ifndef __OPTIMIZE__
+    std::cerr << "WARNING: built without optimization (-O2). Times are NOT official: do not use them in the report.\n";
+#endif
+
+    Settings s;
+    if (!readOptions(argc, argv, algo.name, s)) return 1;
+
+    std::ofstream resultFile;
+    if (!s.outFile.empty()) {
+        resultFile.open(s.outFile);
+        if (!resultFile) { std::cerr << "Cannot write " << s.outFile << "\n"; return 1; }
+    }
+    std::ostream& out = s.outFile.empty() ? std::cout : resultFile;
+
+    std::cerr << "Algorithm: " << algo.name << " | time limit " << s.timeLimit << " s | repetitions " << s.reps
+              << " | instances per family " << s.perFamily << "\n";
+
+    out << "instance|family|n|W|time_ms|value|memory_kb|status|valid|selected_items\n";
+
+    // The list of sizes to run.
+    vector<SizeFiles> sizes;
+    if (s.allSizes) {
+        sizes = listSizes(s.dataFolder);
+        if (sizes.empty()) { std::cerr << "No instances_nXXXX.csv / items_nXXXX.csv pairs found in " << s.dataFolder << "\n"; return 1; }
+        std::cerr << "Sizes found:";
+        for (const auto& z : sizes) std::cerr << " " << z.n;
+        std::cerr << "\nResults will be saved in " << s.outFile << "\n";
+    } else {
+        sizes.push_back({0, s.instancesFile, s.itemsFile});
+    }
+
+    int finished = 0;
+    for (const auto& size : sizes) {
+        int finishedBefore = finished, okRuns = 0;
+        if (s.allSizes) std::cerr << "=== size n=" << size.n << " ===\n";
+        if (!runOneSize(algo, s, size.instances, size.items, out, finished, okRuns)) return 1;
+
+        // If EVERY instance of this size failed (timeout / memory), bigger sizes will fail too.
+        if (s.allSizes && s.stopWhenAllFail && finished > finishedBefore && okRuns == 0) {
+            std::cerr << "Every instance of n=" << size.n << " failed: stopping (use --no-stop to continue anyway).\n";
+            break;
+        }
+    }
+    std::cerr << "Finished: " << finished << " instances.\n";
+    return 0;
+}
+
+// ----------------------------------------------------------------------------
+// 7. Starting the runner
+//    On Windows the normal stack is small (1 MB). Recursive algorithms can go thousands of
+//    calls deep, so on Windows we run everything in a thread with a big stack (512 MB).
+//    On other systems we simply call runBenchmark.
+// ----------------------------------------------------------------------------
+struct StartInfo {
+    Algorithm algo;
     int argc;
     char** argv;
     int exitCode;
 };
 
-struct Options {
-    std::string instFile, itemsFile, outFile;
-    int perFamily = 3;
-    double timeLimit = 10.0;
-    int reps = 3;
-    bool showItems = true;
-};
-
-struct Outcome {
-    std::string status;
-    double timeMs = 0;
-    std::string value;
-    std::string valid = "-";
-    std::string items = "-";
-};
-
-// ------------------------------------------------------------------ helpers
-inline void strip(std::string& s) {  // remove the \r left by Windows line endings
-    while (!s.empty() && (s.back() == '\r' || s.back() == '\n')) s.pop_back();
-}
-
-inline std::vector<std::string> splitCsv(const std::string& s) {
-    std::vector<std::string> out;
-    std::string cur;
-    std::stringstream ss(s);
-    while (std::getline(ss, cur, ',')) out.push_back(cur);
-    return out;
-}
-
-inline std::string fmtDouble(double v, const char* fmt) {
-    char buf[64];
-    snprintf(buf, sizeof(buf), fmt, v);
-    return buf;
-}
-
-// Looks for a dataset file from the project root, from src/ or from bin/.
-inline std::string findDataFile(const std::string& name) {
-    const char* prefixes[] = {"data/datasets/", "../data/datasets/", "../../data/datasets/"};
-    for (const char* p : prefixes) {
-        std::string path = std::string(p) + name;
-        std::ifstream f(path);
-        if (f) return path;
-    }
-    return "";
-}
-
-// Peak memory of the whole process so far, in KB (this value never goes down).
-inline long peakMemoryKB() {
 #ifdef _WIN32
-    typedef BOOL(WINAPI * GetPMI)(HANDLE, PPROCESS_MEMORY_COUNTERS, DWORD);
-    HMODULE k = GetModuleHandleA("kernel32.dll");
-    GetPMI fn = k ? reinterpret_cast<GetPMI>(reinterpret_cast<void*>(GetProcAddress(k, "K32GetProcessMemoryInfo"))) : nullptr;
-    if (!fn) return -1;
-    PROCESS_MEMORY_COUNTERS pmc;
-    pmc.cb = sizeof(pmc);
-    if (fn(GetCurrentProcess(), &pmc, sizeof(pmc))) return (long)(pmc.PeakWorkingSetSize / 1024);
-    return -1;
-#else
-    struct rusage ru;
-    getrusage(RUSAGE_SELF, &ru);
-    return ru.ru_maxrss;  // KB on Linux
-#endif
-}
-
-// -------------------------------------------- checking and describing a result
-// Checks that the returned items are consistent with the returned value and the capacity.
-inline void describe01(const std::vector<Item>& items, int W, const Result01& r, bool showItems, Outcome& o) {
-    int n = (int)items.size();
-    std::vector<char> seen(n + 1, 0);
-    long long sv = 0, sw = 0;
-    bool ok = true;
-    for (int id : r.selected) {
-        if (id < 1 || id > n || seen[id]) { ok = false; continue; }
-        seen[id] = 1;
-        sv += items[id - 1].value;
-        sw += items[id - 1].weight;
-    }
-    if (sw > W || sv != r.value) ok = false;
-    o.value = std::to_string(r.value);
-    o.valid = ok ? "YES" : "NO";
-    if (showItems) {
-        std::string s;
-        for (size_t i = 0; i < r.selected.size(); i++) {
-            if (i) s += ";";
-            s += std::to_string(r.selected[i]);
-        }
-        o.items = s.empty() ? "none" : s;
-    }
-}
-
-inline void describeFrac(const std::vector<Item>& items, int W, const ResultFrac& r, bool showItems, Outcome& o) {
-    int n = (int)items.size();
-    bool ok = ((int)r.fractions.size() == n);
-    double sv = 0, sw = 0;
-    std::string s;
-    if (ok) {
-        for (int i = 0; i < n; i++) {
-            double f = r.fractions[i];
-            if (f < -1e-9 || f > 1 + 1e-9) ok = false;
-            sv += f * items[i].value;
-            sw += f * items[i].weight;
-            if (showItems && f > 0) {
-                if (!s.empty()) s += ";";
-                s += std::to_string(items[i].id) + ":" + fmtDouble(f, "%.6g");
-            }
-        }
-        double tol = 1e-6 * (r.value > 1 ? r.value : 1);
-        if (sw > W + 1e-6 || sv - r.value > tol || r.value - sv > tol) ok = false;
-    }
-    o.value = fmtDouble(r.value, "%.6f");
-    o.valid = ok ? "YES" : "NO";
-    if (showItems) o.items = s.empty() ? "none" : s;
-}
-
-// Runs the algorithm on one instance `reps` times and returns the averaged outcome.
-inline Outcome runInstance(const Job& job, const std::vector<Item>& items, int W, const Options& opt) {
-    Outcome out;
-    double totalMs = 0;
-    int okRuns = 0;
-
-    for (int rep = 0; rep < opt.reps; rep++) {
-        Result01 r01;
-        ResultFrac rf;
-        std::string status = "OK";
-        double ms = 0;
-        try {
-            auto t0 = std::chrono::steady_clock::now();
-            if (job.f01) { r01 = job.f01(items, W, opt.timeLimit); status = r01.status; }
-            else         { rf = job.ffrac(items, W);               status = rf.status; }
-            auto t1 = std::chrono::steady_clock::now();
-            ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-        } catch (const std::bad_alloc&) {
-            status = "OUT_OF_MEMORY";
-        }
-
-        if (status != "OK") {   // timeout / memory / not implemented: report it, do not repeat
-            out.status = status;
-            out.timeMs = 0;
-            out.value = "";
-            return out;
-        }
-        if (rep == 0) {         // describe and check the solution of the first run
-            if (job.f01) describe01(items, W, r01, opt.showItems, out);
-            else         describeFrac(items, W, rf, opt.showItems, out);
-        }
-        totalMs += ms;
-        okRuns++;
-    }
-    out.status = "OK";
-    out.timeMs = totalMs / okRuns;
-    return out;
-}
-
-inline void usage(const std::string& name) {
-    std::cerr << "Usage: " << name << " [instances.csv items.csv] [--per-family K] [--time-limit S]\n"
-              << "          [--reps R] [--out FILE] [--no-items]\n"
-              << "With no arguments: quick test on the n=10 data.\n";
-}
-
-// ------------------------------------------------------------------ the real main
-inline int realMain(Job& job) {
-    int argc = job.argc;
-    char** argv = job.argv;
-    Options opt;
-
-#ifndef __OPTIMIZE__
-    std::cerr << "WARNING: built without optimization (-O2). Times are NOT official: do not use them in the report.\n";
-#endif
-
-    if (argc == 1) {            // quick test mode (for example the Run button)
-        opt.perFamily = 1;
-        opt.reps = 1;
-    }
-
-    int i = 1;
-    std::vector<std::string> positional;
-    while (i < argc && std::string(argv[i]).rfind("--", 0) != 0) positional.push_back(argv[i++]);
-    if (positional.size() == 2) {
-        opt.instFile = positional[0];
-        opt.itemsFile = positional[1];
-    } else if (positional.empty()) {
-        opt.instFile = findDataFile("instances_n0010.csv");
-        opt.itemsFile = findDataFile("items_n0010.csv");
-        if (opt.instFile.empty() || opt.itemsFile.empty()) {
-            std::cerr << "Cannot find data/datasets/instances_n0010.csv and items_n0010.csv.\n"
-                         "Run the program from the project folder, or give the two file paths.\n";
-            return 1;
-        }
-    } else {
-        usage(job.name);
-        return 1;
-    }
-
-    for (; i < argc; i++) {
-        std::string a = argv[i];
-        if (a == "--no-items") opt.showItems = false;
-        else if (i + 1 < argc && a == "--per-family") opt.perFamily = atoi(argv[++i]);
-        else if (i + 1 < argc && a == "--time-limit") opt.timeLimit = atof(argv[++i]);
-        else if (i + 1 < argc && a == "--reps") opt.reps = atoi(argv[++i]);
-        else if (i + 1 < argc && a == "--out") opt.outFile = argv[++i];
-        else { std::cerr << "Unknown or incomplete option: " << a << "\n"; usage(job.name); return 1; }
-    }
-    if (opt.reps < 1) opt.reps = 1;
-
-    std::ifstream fi(opt.instFile), ft(opt.itemsFile);
-    if (!fi) { std::cerr << "Cannot open " << opt.instFile << "\n"; return 1; }
-    if (!ft) { std::cerr << "Cannot open " << opt.itemsFile << "\n"; return 1; }
-
-    std::ofstream fout;
-    if (!opt.outFile.empty()) {
-        fout.open(opt.outFile);
-        if (!fout) { std::cerr << "Cannot write " << opt.outFile << "\n"; return 1; }
-    }
-    std::ostream& out = opt.outFile.empty() ? std::cout : fout;
-
-    std::cerr << "Algorithm: " << job.name << " | time limit " << opt.timeLimit << " s | reps " << opt.reps
-              << " | per family " << opt.perFamily << "\n";
-
-    out << "instance|family|n|W|time_ms|value|memory_kb|status|valid|selected_items\n";
-
-    std::string line;
-    std::getline(fi, line);  // header of instances file
-    std::getline(ft, line);  // header of items file
-
-    std::map<std::string, int> familyCount;
-    int done = 0;
-
-    while (std::getline(fi, line)) {
-        strip(line);
-        if (line.empty()) continue;
-        std::vector<std::string> f = splitCsv(line);
-        if (f.size() < 5) { std::cerr << "Bad instance line: " << line << "\n"; continue; }
-        std::string id = f[0], family = f[1];
-        int n = atoi(f[2].c_str());
-        int W = atoi(f[4].c_str());
-
-        bool run = (opt.perFamily <= 0) || (familyCount[family] < opt.perFamily);
-
-        // The items of this instance are the next n lines of the items file.
-        // We always read them to move forward, but only parse them if we run this instance.
-        std::vector<Item> items;
-        if (run) items.reserve(n);
-        bool bad = false;
-        for (int k = 0; k < n; k++) {
-            if (!std::getline(ft, line)) { bad = true; break; }
-            if (!run) continue;
-            strip(line);
-            std::vector<std::string> g = splitCsv(line);
-            if (g.size() < 4 || g[0] != id) { bad = true; break; }
-            items.push_back({atoi(g[1].c_str()), atoi(g[2].c_str()), atoi(g[3].c_str())});
-        }
-        if (bad) { std::cerr << "Items file does not match instance " << id << " - stopping.\n"; return 1; }
-        if (!run) continue;
-
-        familyCount[family]++;
-        Outcome o = runInstance(job, items, W, opt);
-        long mem = peakMemoryKB();
-
-        out << id << "|" << family << "|" << n << "|" << W << "|"
-            << (o.status == "OK" ? fmtDouble(o.timeMs, "%.4f") : "") << "|"
-            << o.value << "|" << mem << "|" << o.status << "|" << o.valid << "|" << o.items << "\n";
-        out.flush();
-
-        done++;
-        std::cerr << "[" << done << "] " << id << " (" << family << ", n=" << n << ") -> " << o.status;
-        if (o.status == "OK") std::cerr << ", " << fmtDouble(o.timeMs, "%.3f") << " ms";
-        std::cerr << "\n";
-    }
-    std::cerr << "Finished: " << done << " instances.\n";
+inline DWORD WINAPI threadMain(LPVOID p) {
+    StartInfo* info = static_cast<StartInfo*>(p);
+    info->exitCode = runBenchmark(info->algo, info->argc, info->argv);
     return 0;
 }
-
-// On Windows the default stack is small (1 MB). Recursive algorithms can go thousands of calls
-// deep, so the whole run happens in a thread with a large stack (512 MB reserved).
-#ifdef _WIN32
-inline DWORD WINAPI threadEntry(LPVOID p) {
-    Job* j = static_cast<Job*>(p);
-    j->exitCode = realMain(*j);
-    return 0;
-}
-inline int launch(Job& job) {
-    HANDLE h = CreateThread(NULL, (SIZE_T)512 * 1024 * 1024, threadEntry, &job, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
-    if (!h) return realMain(job);
-    WaitForSingleObject(h, INFINITE);
-    CloseHandle(h);
-    return job.exitCode;
+inline int startRunner(StartInfo& info) {
+    HANDLE thread = CreateThread(NULL, (SIZE_T)512 * 1024 * 1024, threadMain, &info,
+                                 STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (!thread) return runBenchmark(info.algo, info.argc, info.argv);   // could not create it: run normally
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    return info.exitCode;
 }
 #else
-inline int launch(Job& job) { return realMain(job); }
+inline int startRunner(StartInfo& info) { return runBenchmark(info.algo, info.argc, info.argv); }
 #endif
 
-}  // namespace rc
-
-// ---------------------------------------------------------- what the algorithm files call
-inline int runAlgorithm01(rc::Fn01 f, const std::string& name, int argc, char* argv[]) {
-    rc::Job job{f, nullptr, name, argc, argv, 0};
-    return rc::launch(job);
+// These two functions are the ones the algorithm files call from their main.
+inline int runAlgorithm01(Function01 f, const string& name, int argc, char* argv[]) {
+    StartInfo info{{name, f, nullptr}, argc, argv, 0};
+    return startRunner(info);
 }
 
-inline int runAlgorithmFrac(rc::FnFrac f, const std::string& name, int argc, char* argv[]) {
-    rc::Job job{nullptr, f, name, argc, argv, 0};
-    return rc::launch(job);
+inline int runAlgorithmFrac(FunctionFrac f, const string& name, int argc, char* argv[]) {
+    StartInfo info{{name, nullptr, f}, argc, argv, 0};
+    return startRunner(info);
 }
