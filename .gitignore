@@ -1,0 +1,16 @@
+# compiled program
+runner
+*.o
+*.exe
+
+# LaTeX temporary files
+*.aux
+*.log
+*.out
+*.toc
+
+# Python cache
+__pycache__/
+
+# large dataset files
+data/datasets/items_*.csv
