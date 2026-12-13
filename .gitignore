@@ -1,7 +1,7 @@
-# compiled program
-runner
-*.o
+# compiled programs
+bin/
 *.exe
+*.o
 
 # LaTeX temporary files
 *.aux

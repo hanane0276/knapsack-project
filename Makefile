@@ -1,22 +1,29 @@
 CXX = g++
-CXXFLAGS = -O2 -std=c++17 -Wall -Iinclude
+CXXFLAGS = -O2 -std=c++17 -Wall
 
-SRC = $(wildcard src/*.c++)
+ALGOS = recursive_dfs iterative_dfs bfs dp_topdown dp_bottomup greedy_value greedy_weight greedy_ratio
 
 ifeq ($(OS),Windows_NT)
-    TARGET = runner.exe
-    LDFLAGS = -Wl,--stack,268435456
-    LDLIBS = -lpsapi
+    EXE = .exe
+    LDFLAGS = -static
 else
-    TARGET = runner
+    EXE =
     LDFLAGS =
-    LDLIBS =
 endif
 
-$(TARGET): $(SRC) include/knapsack.h
-	$(CXX) $(CXXFLAGS) $(SRC) -o $(TARGET) $(LDFLAGS) $(LDLIBS)
+BINS = $(addprefix bin/,$(addsuffix $(EXE),$(ALGOS)))
+
+all: $(BINS)
+
+bin/%$(EXE): src/%.cpp include/knapsack.h include/runner_common.h
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+bin/%$(EXE): src/%.c++ include/knapsack.h include/runner_common.h
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
 clean:
-	rm -f $(TARGET)
+	rm -rf bin
 
-.PHONY: clean
+.PHONY: all clean

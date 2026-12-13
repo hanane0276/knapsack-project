@@ -28,34 +28,99 @@ Every algorithm returns the best value and the solution (selected item IDs for 0
 ## Repository structure
 
 ```
-include/knapsack.h   Shared item structure, result structures and function declarations
-src/                 One file per algorithm (no main) + runner.cpp (the only main)
-data/datasets/       Benchmark instances provided by the professor
-data/reference/      Reference solutions
-results/             One result file per algorithm (8 in total)
-graphs/              Python script and generated graphs
-notes/               Each member's notes: idea, pseudocode, complexity
-report/              LaTeX source of the technical report
-Makefile             Build instructions
+include/knapsack.h        Shared item structure, result structures and function declarations
+include/runner_common.h   Shared benchmark runner code (reads data, times, checks, prints)
+src/                      One file per algorithm: the algorithm + a 3-line main
+bin/                      Compiled programs from `make` (not committed)
+data/datasets/            Benchmark instances provided by the professor
+data/reference/           Reference solutions
+results/                  One result file per algorithm (8 in total)
+graphs/                   Python script and generated graphs
+notes/                    Each member's notes: idea, pseudocode, complexity
+report/                   LaTeX source of the technical report
+Makefile                  Builds the 8 optimized programs into bin/
 ```
 
-## Run
+## How each algorithm file works
 
-The runner executes **one algorithm** on all instances of one benchmark size and prints one result line per instance.
+Each file in `src/` is a complete program:
+
+```cpp
+#include "../include/runner_common.h"
+
+Result01 bfs(const std::vector<Item>& items, int W, double timeLimit) {
+    // the member's algorithm
+}
+
+int main(int argc, char* argv[]) { return runAlgorithm01(bfs, "bfs", argc, argv); }
+```
+
+The function name and parameters must stay exactly as declared in `include/knapsack.h`. The `main` line is never changed: it calls the shared runner, so all 8 algorithms are measured in the same way.
+
+Algorithm files (function name, file):
+
+| Algorithm | File | Function |
+|---|---|---|
+| Recursive DFS | `recursive_dfs.cpp` | `recursiveDFS` |
+| Iterative DFS | `iterative_dfs.cpp` | `iterativeDFS` |
+| BFS | `bfs.cpp` | `bfs` |
+| Top-Down DP | `dp_topdown.cpp` | `dpTopDown` |
+| Bottom-Up DP | `dp_bottomup.cpp` | `dpBottomUp` |
+| Highest value first | `greedy_value.cpp` | `greedyValue` |
+| Lowest weight first | `greedy_weight.cpp` | `greedyWeight` |
+| Highest ratio first | `greedy_ratio.cpp` | `greedyRatio` |
+
+Every file starts as a **stub** that returns `NOT_IMPLEMENTED`. Each member replaces only the function of their own algorithm.
+
+## Testing your algorithm (correctness)
+
+Open your file in VS Code and use the Run button (C/C++ Compile & Run), or compile it yourself:
 
 ```
-./runner <algorithm> <instances_file> <items_file>
+g++ -std=c++17 src/bfs.cpp -o bfs
 ```
 
-Example:
+With no arguments, the program runs a quick test on the n=10 data (first instance of each family, 1 repetition) and prints the results on the screen. Check that:
+
+- `status` is `OK` and `valid` is `YES` on every line;
+- 0/1 algorithms return the same `value` as each other on the same instance.
+
+A program built this way has no optimization, so it prints a warning: **those times are not official and must not be used in the report.**
+
+You can also give the data files and options:
 
 ```
-./runner bfs data/datasets/instances_n0010.csv data/datasets/items_n0010.csv > results/bfs_results.txt
+bfs.exe data/datasets/instances_n0010.csv data/datasets/items_n0010.csv --per-family 2 --out results/test.txt
 ```
 
-Algorithm names: `recursive_dfs`, `iterative_dfs`, `bfs`, `dp_topdown`, `dp_bottomup`, `greedy_value`, `greedy_weight`, `greedy_ratio`.
+| Option | Meaning | Default |
+|---|---|---|
+| `--per-family K` | run only the first K instances of each family (0 = all) | 3 |
+| `--time-limit S` | time limit in seconds for one run | 10 |
+| `--reps R` | repetitions used to average the time | 3 |
+| `--out FILE` | write the results to FILE instead of the screen | screen |
+| `--no-items` | do not print the selected items | print them |
 
-_(The exact arguments are defined in `src/runner.cpp`; update this section if they change.)_
+(With no arguments at all the defaults are 1 instance per family and 1 repetition.) Use `--out` instead of `>` in PowerShell: its `>` saves the file in UTF-16.
+
+## Official experiments
+
+The official results are produced **once, by one person, on one laptop**, so all times are comparable. They must come from the optimized build:
+
+```
+make
+bin/bfs.exe data/datasets/instances_n0010.csv data/datasets/items_n0010.csv --out results/bfs_n0010.txt
+```
+
+Run it in the MSYS2 UCRT64 terminal (g++ and make installed with `pacman -S mingw-w64-ucrt-x86_64-gcc make`). `make` builds all 8 programs into `bin/` with `-O2`.
+
+Settings used for the official runs (fill in when decided):
+
+- time limit: _S_ seconds
+- instances per family: _K_
+- repetitions: _R_
+- sizes of n: _list_
+- laptop: _processor, RAM, operating system, compiler_
 
 ## Data format
 
@@ -64,17 +129,21 @@ Each benchmark size has two CSV files:
 - `instances_nXXXX.csv`: `instance_id, family, n, replicate, capacity`
 - `items_nXXXX.csv`: `instance_id, item_index, weight, profit`
 
-Item indices start at **1**. The items of one instance appear consecutively in the items file.
+Item indices start at **1**. The items of one instance appear consecutively in the items file. Files for sizes n >= 1000 are too large for GitHub and are not committed: download them from _link_ and put them in `data/datasets/`.
 
 ## Result format
 
-One line per instance, same format for every algorithm:
+One line per instance, same format for every algorithm, separated by `|`:
 
 ```
-instance | n | W | time_ms | value | selected_items | status
+instance|family|n|W|time_ms|value|memory_kb|status|valid|selected_items
 ```
 
-`status` is `OK`, `TIMEOUT` or `OUT_OF_MEMORY`. A timed-out instance has no execution time; times are never estimated. Execution times are averaged over several runs, on the same machine and under the same conditions.
+- `status` is `OK`, `TIMEOUT`, `OUT_OF_MEMORY` or `NOT_IMPLEMENTED`. When it is not `OK`, `time_ms` and `value` are left empty: times are never estimated.
+- `valid` is `YES` when the selected items add up to the reported value and fit in the capacity, `NO` otherwise.
+- `selected_items`: item ids separated by `;` for 0/1; `id:fraction` for Fractional (only items with a fraction above 0).
+- `time_ms` is the average over the repetitions.
+- `memory_kb` is the peak memory of the whole program so far (it never decreases), so it includes the loaded instance.
 
 ## Conventions
 
@@ -82,9 +151,10 @@ instance | n | W | time_ms | value | selected_items | status
 - Item IDs start at 1 everywhere.
 - Weights, values and capacity are `int`; total values are `long long`.
 - Greedy ties are broken by the smaller item ID.
-- Every algorithm follows the declarations in `include/knapsack.h`.
+- Exhaustive and DP algorithms check the time limit with `Deadline` (see `knapsack.h`) and return `TIMEOUT`.
 
 ## Workflow
 
 - Each member works on a separate branch and merges into `main` with a pull request once the code compiles and passes its tests.
+- Each member edits only their own algorithm files.
 - Large dataset files are not committed (see `.gitignore`).
