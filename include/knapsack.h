@@ -37,6 +37,13 @@ struct Deadline {
     bool expired() const { return std::chrono::steady_clock::now() >= end; }
 };
 
+// Memory limit in bytes, set by the runner (0 = no limit).
+// An algorithm that builds a big table or queue must check it BEFORE allocating:
+//     long long bytes = (long long)(n + 1) * (W + 1) * sizeof(int);   // use long long: it can exceed 2 billion!
+//     if (tooBig(bytes)) { r.status = "OUT_OF_MEMORY"; return r; }
+inline long long& memoryLimitBytes() { static long long limit = 0; return limit; }
+inline bool tooBig(long long bytes) { return memoryLimitBytes() > 0 && bytes > memoryLimitBytes(); }
+
 // ---- 0/1 Knapsack (timeLimit in seconds) ----
 Result01 recursiveDFS(const std::vector<Item>& items, int W, double timeLimit);
 Result01 iterativeDFS(const std::vector<Item>& items, int W, double timeLimit);

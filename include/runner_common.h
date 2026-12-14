@@ -26,6 +26,8 @@
 //      --out FILE       write the results to FILE (with --all the default is results/<algorithm>_results.txt)
 //      --no-items       do not print the selected items
 //      --no-stop        with --all: do not stop when a whole size fails (TIMEOUT / OUT_OF_MEMORY on every instance)
+//      --memory-limit M maximum memory in MB the program may use (default 2048, 0 = no limit).
+//                       When an algorithm needs more, it stops with OUT_OF_MEMORY instead of filling your RAM.
 // ============================================================================
 #include "knapsack.h"
 
@@ -39,6 +41,7 @@
 #include <map>
 #include <new>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -77,6 +80,7 @@ struct Settings {
     int perFamily = 3;
     double timeLimit = 10.0;
     int reps = 3;
+    int memoryLimitMB = 2048;  // protects the computer: 0 = no limit
     bool showItems = true;
     bool allSizes = false;     // --all: go through every size in the data folder
     bool stopWhenAllFail = true;
@@ -167,6 +171,26 @@ inline vector<SizeFiles> listSizes(const string& folder) {
     }
     std::sort(sizes.begin(), sizes.end(), [](const SizeFiles& a, const SizeFiles& b) { return a.n < b.n; });
     return sizes;
+}
+
+// Asks the operating system to refuse any memory beyond the limit.
+// When the program asks for more, the request FAILS (std::bad_alloc) instead of filling the RAM,
+// and the runner records OUT_OF_MEMORY. Returns false if the limit could not be activated.
+inline bool applyMemoryLimit(int limitMB) {
+#ifdef _WIN32
+    HANDLE job = CreateJobObjectA(NULL, NULL);
+    if (!job) return false;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+    ZeroMemory(&info, sizeof(info));
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    info.ProcessMemoryLimit = (SIZE_T)limitMB * 1024 * 1024;
+    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info))) return false;
+    return AssignProcessToJobObject(job, GetCurrentProcess()) != 0;
+#else
+    struct rlimit limit;
+    limit.rlim_cur = limit.rlim_max = (rlim_t)limitMB * 1024 * 1024;
+    return setrlimit(RLIMIT_AS, &limit) == 0;
+#endif
 }
 
 // Peak memory used by this program so far, in KB. It never goes down.
@@ -277,7 +301,9 @@ inline Outcome runOneInstance(const Algorithm& algo, const vector<Item>& items, 
             auto stop = std::chrono::steady_clock::now();
             ms = std::chrono::duration<double, std::milli>(stop - start).count();
         } catch (const std::bad_alloc&) {
-            status = "OUT_OF_MEMORY";          // the algorithm asked for more memory than available
+            status = "OUT_OF_MEMORY";          // the algorithm asked for more memory than allowed
+        } catch (const std::length_error&) {
+            status = "OUT_OF_MEMORY";          // a container was asked to be impossibly large
         }
 
         if (status != "OK") {                  // TIMEOUT, OUT_OF_MEMORY or NOT_IMPLEMENTED:
@@ -302,7 +328,7 @@ inline Outcome runOneInstance(const Algorithm& algo, const vector<Item>& items, 
 // ----------------------------------------------------------------------------
 inline void printUsage(const string& name) {
     std::cerr << "Usage: " << name << " [instances.csv items.csv | --all] [--per-family K] [--time-limit S]\n"
-              << "          [--reps R] [--out FILE] [--no-items] [--no-stop]\n"
+              << "          [--reps R] [--out FILE] [--no-items] [--no-stop] [--memory-limit MB]\n"
               << "With no arguments: quick test on the n=10 data.\n"
               << "With --all: every size in data/datasets, saved in results/" << name << "_results.txt\n";
 }
@@ -328,6 +354,7 @@ inline bool readOptions(int argc, char* argv[], const string& name, Settings& s)
         else if (option == "--per-family" && hasValue) s.perFamily = atoi(argv[++i]);
         else if (option == "--time-limit" && hasValue) s.timeLimit = atof(argv[++i]);
         else if (option == "--reps" && hasValue) s.reps = atoi(argv[++i]);
+        else if (option == "--memory-limit" && hasValue) s.memoryLimitMB = atoi(argv[++i]);
         else if (option == "--out" && hasValue) s.outFile = argv[++i];
         else {
             std::cerr << "Unknown or incomplete option: " << option << "\n";
@@ -451,6 +478,19 @@ inline int runBenchmark(const Algorithm& algo, int argc, char* argv[]) {
     Settings s;
     if (!readOptions(argc, argv, algo.name, s)) return 1;
 
+    // Memory protection: the time limit does not protect the RAM, so we also limit the memory.
+    if (s.memoryLimitMB > 0) {
+        memoryLimitBytes() = (long long)s.memoryLimitMB * 1024 * 1024;
+        if (!applyMemoryLimit(s.memoryLimitMB)) {
+            if (s.allSizes) {
+                std::cerr << "ERROR: the memory limit could not be activated, so the program will not start.\n"
+                             "(Use --memory-limit 0 to run without a limit. This is NOT recommended.)\n";
+                return 1;
+            }
+            std::cerr << "WARNING: the memory limit could not be activated. Do not run big sizes.\n";
+        }
+    }
+
     std::ofstream resultFile;
     if (!s.outFile.empty()) {
         resultFile.open(s.outFile);
@@ -459,7 +499,8 @@ inline int runBenchmark(const Algorithm& algo, int argc, char* argv[]) {
     std::ostream& out = s.outFile.empty() ? std::cout : resultFile;
 
     std::cerr << "Algorithm: " << algo.name << " | time limit " << s.timeLimit << " s | repetitions " << s.reps
-              << " | instances per family " << s.perFamily << "\n";
+              << " | instances per family " << s.perFamily
+              << " | memory limit " << (s.memoryLimitMB > 0 ? std::to_string(s.memoryLimitMB) + " MB" : string("none")) << "\n";
 
     out << "instance|family|n|W|time_ms|value|memory_kb|status|valid|selected_items\n";
 

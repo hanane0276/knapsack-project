@@ -103,6 +103,7 @@ Or all sizes at once with `--all` (results saved in `results/<algorithm>_results
 | `--all` | run every size in `data/datasets/` and save `results/<algorithm>_results.txt` | one size |
 | `--out FILE` | write the results to FILE instead of the screen | screen (`--all`: results folder) |
 | `--no-stop` | with `--all`: do not stop when a whole size fails | stop |
+| `--memory-limit M` | maximum memory in MB; beyond it the run stops with OUT_OF_MEMORY (0 = no limit) | 2048 |
 | `--no-items` | do not print the selected items | print them |
 
 (With no arguments at all the defaults are 1 instance per family and 1 repetition.) Use `--out` instead of `>` in PowerShell: its `>` saves the file in UTF-16.
@@ -125,10 +126,23 @@ If every instance of one size fails (TIMEOUT or OUT_OF_MEMORY), the program stop
 Settings proposed for the official runs (confirm as a team):
 
 - time limit: 60 seconds (`--time-limit 60`), the same for all 8 algorithms
+- memory limit: 2048 MB (`--memory-limit 2048`); choose a value clearly below the free RAM of the laptop
 - instances per family: 3 (`--per-family 3`)
 - repetitions: 3 (`--reps 3`)
 - sizes of n: all the sizes in `data/datasets/`
 - laptop: _processor, RAM, Windows 11, g++ version, flags `-O2 -std=c++17`_
+
+## Protecting the computer
+
+The time limit protects the processor, not the memory. BFS (a queue that can double at every item) and DP (a table of n x W cells) can need many GB. So the runner also sets a **memory limit** (default 2048 MB): when an algorithm asks for more, the request fails and the result is recorded as `OUT_OF_MEMORY`, instead of filling the RAM. If the limit cannot be activated, the program refuses to start with `--all`.
+
+Rules for the algorithm owners (BFS, Top-Down DP, Bottom-Up DP, and the DFS versions if they store big structures):
+
+- Compute the size of a big table or queue with `long long` (for example `(long long)(n + 1) * (W + 1)`), because it can exceed 2 billion.
+- Before allocating it, check `if (tooBig(bytes)) { result.status = "OUT_OF_MEMORY"; return result; }` (`tooBig` is in `include/knapsack.h`).
+- Keep checking the time limit with `Deadline`.
+
+While an official run is going, you can watch the memory in Task Manager; press Ctrl+C in the terminal to stop it.
 
 A timeout only affects that one run: the program records TIMEOUT and goes on to the next instance. The stop rule above applies only when every instance of a size failed.
 
