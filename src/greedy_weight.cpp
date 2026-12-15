@@ -1,45 +1,47 @@
 #include "../include/runner_common.h"
-
 #include <algorithm>
-#include <numeric>
+#include <vector>
 
 // Fractional Knapsack - Strategy 2: lowest weight first.
 // Take the lightest items first, whole while they fit, then the fraction of the next one that fits.
 // Time O(n log n) (the sort), space O(n).
 ResultFrac greedyWeight(const std::vector<Item>& items, int W) {
-    int n = (int)items.size();
-
     ResultFrac result;
-    result.fractions.assign(n, 0.0);       // fractions[i] belongs to items[i] (original order)
+    int n = (int)items.size();
+    result.fractions.assign(n, 0.0);      // fractions[i] belongs to items[i] (original order)
 
-    // 1. Sort the POSITIONS 0..n-1 by weight, lightest first (ties: smaller id first).
+    // 1. The positions 0..n-1, sorted by weight, lightest first (equal weights: smaller id first).
     //    We sort positions, not the items, so the fractions stay in the original order.
     std::vector<int> order(n);
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](int a, int b) {
-        if (items[a].weight != items[b].weight) return items[a].weight < items[b].weight;
+    for (int i = 0; i < n; i++) {
+        order[i] = i;
+    }
+    std::sort(order.begin(), order.end(), [&items](int a, int b) {
+        if (items[a].weight != items[b].weight) {
+            return items[a].weight < items[b].weight;
+        }
         return items[a].id < items[b].id;
     });
 
-    // 2. Go through the items in that order while there is room left.
-    double remaining = W;
-    for (int pos : order) {
-        if (remaining <= 0) break;                       // the bag is full
-
-        const Item& item = items[pos];
-        if (item.weight <= remaining) {                  // the whole item fits: take it
-            result.fractions[pos] = 1.0;
-            remaining -= item.weight;
+    // 2. Go through the items in that order while there is room left in the bag.
+    long long remaining = W;
+    for (int index : order) {
+        if (remaining <= 0) {
+            break;                                           // the bag is full
+        }
+        const Item& item = items[index];
+        if (item.weight <= remaining) {                      // the whole item fits: take it
+            result.fractions[index] = 1.0;
             result.value += item.value;
-        } else {                                         // only a part fits: take that part and stop
-            double fraction = remaining / item.weight;
-            result.fractions[pos] = fraction;
+            remaining -= item.weight;
+        } else {                                             // only a part fits: take that part and stop
+            double fraction = (double)remaining / item.weight;
+            result.fractions[index] = fraction;
             result.value += fraction * item.value;
             remaining = 0;
         }
     }
-
-    return result;                                       // status stays "OK"
+    return result;                                           // status stays "OK"
 }
 
 // Do not change main: it runs the shared benchmark runner.
