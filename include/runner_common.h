@@ -1,34 +1,5 @@
 #pragma once
-// ============================================================================
-//  runner_common.h - the shared benchmark runner.
-//
-//  It is written ONCE and used by all 8 algorithm programs, so every algorithm
-//  is read, timed, checked and printed in exactly the same way.
-//
-//  An algorithm file only needs to call it from its main:
-//      int main(int argc, char* argv[]) { return runAlgorithm01(bfs, "bfs", argc, argv); }
-//
-//  WHAT THE RUNNER DOES (in order):
-//    1. Reads the options typed after the program name.
-//    2. Opens the instances file and the items file.
-//    3. For each instance: reads its items, runs the algorithm (several times),
-//       measures the time, checks the answer, and prints ONE result line.
-//
-//  HOW TO USE THE PROGRAM:
-//      program                                  quick test on the n=10 data (prints on the screen)
-//      program --all [options]                  ALL sizes found in data/datasets, results saved in
-//                                               results/<algorithm>_results.txt   <- official runs
-//      program instances.csv items.csv [options]   one size only
-//  Options:
-//      --per-family K   run only the first K instances of each family (default 3, 0 = all)
-//      --time-limit S   time limit in seconds for one run               (default 10)
-//      --reps R         how many times each run is repeated and averaged (default 3)
-//      --out FILE       write the results to FILE (with --all the default is results/<algorithm>_results.txt)
-//      --no-items       do not print the selected items
-//      --no-stop        with --all: do not stop when a whole size fails (TIMEOUT / OUT_OF_MEMORY on every instance)
-//      --memory-limit M maximum memory in MB the program may use (default 2048, 0 = no limit).
-//                       When an algorithm needs more, it stops with OUT_OF_MEMORY instead of filling your RAM.
-// ============================================================================
+
 #include "knapsack.h"
 
 #include <algorithm>
@@ -45,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32            // Windows-only code (memory measurement and big stack)
+#ifdef _WIN32     
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -58,9 +29,9 @@
 using std::string;
 using std::vector;
 
-// ----------------------------------------------------------------------------
+
 // 1. The algorithm to run, and the settings
-// ----------------------------------------------------------------------------
+
 
 // A pointer to an algorithm function (this is how we pass "bfs" or "greedyRatio" to the runner).
 typedef Result01 (*Function01)(const vector<Item>&, int, double);
@@ -84,21 +55,23 @@ struct Settings {
     bool showItems = true;
     bool allSizes = false;     // --all: go through every size in the data folder
     bool stopWhenAllFail = true;
+    string onlyId;             // --only: run just this instance (empty = normal selection)
+    bool append = false;       // --append: add to the --out file instead of replacing it
     string dataFolder;         // used by --all
 };
 
 // What we learn from running one instance.
 struct Outcome {
     string status;             // OK, TIMEOUT, OUT_OF_MEMORY, NOT_IMPLEMENTED
+    double heapKB = 0;         // peak memory allocated by the algorithm during this instance (KB)
     double timeMs = 0;         // average time (only when status is OK)
     string value;              // total value as text
     string valid = "-";        // YES / NO: is the answer consistent?
     string items = "-";        // selected items as text
 };
 
-// ----------------------------------------------------------------------------
+
 // 2. Small helper functions
-// ----------------------------------------------------------------------------
 
 // Windows files end each line with \r\n. getline removes the \n but leaves the \r: remove it.
 inline void removeCarriageReturn(string& s) {
@@ -215,6 +188,60 @@ inline long peakMemoryKB() {
 }
 
 // ----------------------------------------------------------------------------
+// 2b. Counting the memory that the algorithm allocates
+//     We replace the global new/delete (used by vector, queue, string...) by versions that keep
+//     two numbers: the bytes allocated right now, and the highest value they reached (the peak).
+//     The runner resets the peak before each run, so we get the peak memory of THAT instance.
+//     The same code also refuses an allocation that would go over the memory limit.
+//     (Memory taken by the call stack, for example by recursion, is not counted here.)
+// ----------------------------------------------------------------------------
+struct HeapCounter {
+    long long current = 0;     // bytes allocated now
+    long long peak = 0;        // highest value of `current` since the last reset
+};
+inline HeapCounter& heap() {
+    static HeapCounter counter;
+    return counter;
+}
+
+constexpr std::size_t HEAP_HEADER = 16;    // we store the block size just before the block
+
+inline void* countedAllocate(std::size_t size) {
+    HeapCounter& h = heap();
+    long long limit = memoryLimitBytes();
+    if (limit > 0 && h.current + (long long)size > limit) throw std::bad_alloc();   // over the limit
+    void* raw = std::malloc(size + HEAP_HEADER);
+    if (!raw) throw std::bad_alloc();
+    *static_cast<std::size_t*>(raw) = size;
+    h.current += (long long)size;
+    if (h.current > h.peak) h.peak = h.current;
+    return static_cast<char*>(raw) + HEAP_HEADER;
+}
+
+inline void countedFree(void* block) noexcept {
+    if (!block) return;
+    void* raw = static_cast<char*>(block) - HEAP_HEADER;
+    heap().current -= (long long)*static_cast<std::size_t*>(raw);
+    std::free(raw);
+}
+
+// The replacements (all the forms that the standard library can call).
+void* operator new(std::size_t size) { return countedAllocate(size); }
+void* operator new[](std::size_t size) { return countedAllocate(size); }
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+    try { return countedAllocate(size); } catch (...) { return nullptr; }
+}
+void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
+    try { return countedAllocate(size); } catch (...) { return nullptr; }
+}
+void operator delete(void* block) noexcept { countedFree(block); }
+void operator delete[](void* block) noexcept { countedFree(block); }
+void operator delete(void* block, std::size_t) noexcept { countedFree(block); }
+void operator delete[](void* block, std::size_t) noexcept { countedFree(block); }
+void operator delete(void* block, const std::nothrow_t&) noexcept { countedFree(block); }
+void operator delete[](void* block, const std::nothrow_t&) noexcept { countedFree(block); }
+
+// ----------------------------------------------------------------------------
 // 3. Checking an answer
 //    An algorithm can print the right value but return the wrong items.
 //    So we recompute the value and the weight from the returned items.
@@ -288,22 +315,44 @@ inline Outcome runOneInstance(const Algorithm& algo, const vector<Item>& items, 
         ResultFrac resultFrac;
         string status = "OK";
         double ms = 0;
+        int batch = 1;                         // calls inside one timed run (only the Fractional algorithms use more than 1)
+        double heapAfterFirstCall = -1;        // memory used by the FIRST call of the algorithm (KB)
+
+        long long baseline = heap().current;   // memory already used (the instance itself)
+        heap().peak = baseline;                // measure only what the algorithm allocates from now on
 
         try {
-            auto start = std::chrono::steady_clock::now();
             if (algo.f01) {
+                auto start = std::chrono::steady_clock::now();
                 result01 = algo.f01(items, W, s.timeLimit);
+                auto stop = std::chrono::steady_clock::now();
                 status = result01.status;
+                ms = std::chrono::duration<double, std::milli>(stop - start).count();
+                heapAfterFirstCall = (heap().peak - baseline) / 1024.0;
             } else {
+                // First call: not timed. It gives the memory used and the answer to check.
                 resultFrac = algo.ffrac(items, W);
                 status = resultFrac.status;
+                heapAfterFirstCall = (heap().peak - baseline) / 1024.0;
+
+                // A greedy call takes microseconds, below what the clock measures well.
+                // So we time a batch of calls and divide by the batch size (every call gives the same result).
+                if (status == "OK") {
+                    batch = std::max(1, 100000 / ((int)items.size() + 1));
+                    auto start = std::chrono::steady_clock::now();
+                    for (int k = 0; k < batch; k++) resultFrac = algo.ffrac(items, W);
+                    auto stop = std::chrono::steady_clock::now();
+                    ms = std::chrono::duration<double, std::milli>(stop - start).count() / batch;
+                }
             }
-            auto stop = std::chrono::steady_clock::now();
-            ms = std::chrono::duration<double, std::milli>(stop - start).count();
         } catch (const std::bad_alloc&) {
             status = "OUT_OF_MEMORY";          // the algorithm asked for more memory than allowed
         } catch (const std::length_error&) {
             status = "OUT_OF_MEMORY";          // a container was asked to be impossibly large
+        }
+
+        if (rep == 0) {                        // memory of this instance (if the call failed, the peak reached)
+            out.heapKB = (heapAfterFirstCall >= 0) ? heapAfterFirstCall : (heap().peak - baseline) / 1024.0;
         }
 
         if (status != "OK") {                  // TIMEOUT, OUT_OF_MEMORY or NOT_IMPLEMENTED:
@@ -329,6 +378,7 @@ inline Outcome runOneInstance(const Algorithm& algo, const vector<Item>& items, 
 inline void printUsage(const string& name) {
     std::cerr << "Usage: " << name << " [instances.csv items.csv | --all] [--per-family K] [--time-limit S]\n"
               << "          [--reps R] [--out FILE] [--no-items] [--no-stop] [--memory-limit MB]\n"
+              << "          [--only INSTANCE_ID] [--append]\n"
               << "With no arguments: quick test on the n=10 data.\n"
               << "With --all: every size in data/datasets, saved in results/" << name << "_results.txt\n";
 }
@@ -351,6 +401,8 @@ inline bool readOptions(int argc, char* argv[], const string& name, Settings& s)
         if (option == "--no-items") s.showItems = false;
         else if (option == "--all") s.allSizes = true;
         else if (option == "--no-stop") s.stopWhenAllFail = false;
+        else if (option == "--append") s.append = true;
+        else if (option == "--only" && hasValue) s.onlyId = argv[++i];
         else if (option == "--per-family" && hasValue) s.perFamily = atoi(argv[++i]);
         else if (option == "--time-limit" && hasValue) s.timeLimit = atof(argv[++i]);
         else if (option == "--reps" && hasValue) s.reps = atoi(argv[++i]);
@@ -430,7 +482,9 @@ inline bool runOneSize(const Algorithm& algo, const Settings& s, const string& i
         int n = atoi(fields[2].c_str());
         int W = atoi(fields[4].c_str());
 
-        bool runThisOne = (s.perFamily <= 0) || (runsPerFamily[family] < s.perFamily);
+        bool runThisOne = s.onlyId.empty()
+                              ? ((s.perFamily <= 0) || (runsPerFamily[family] < s.perFamily))
+                              : (id == s.onlyId);          // --only: just that one instance
 
         // The items of this instance are the next n lines of the items file.
         // We must read them even if we skip the instance, to move forward in the file.
@@ -457,7 +511,7 @@ inline bool runOneSize(const Algorithm& algo, const Settings& s, const string& i
         // One result line. Time and value stay empty when the status is not OK.
         out << id << "|" << family << "|" << n << "|" << W << "|"
             << (o.status == "OK" ? formatNumber(o.timeMs, "%.4f") : "") << "|"
-            << o.value << "|" << peakMemoryKB() << "|" << o.status << "|" << o.valid << "|" << o.items << "\n";
+            << o.value << "|" << formatNumber(o.heapKB, "%.2f") << "|" << peakMemoryKB() << "|" << o.status << "|" << o.valid << "|" << o.items << "\n";
         out.flush();
 
         finished++;
@@ -479,21 +533,23 @@ inline int runBenchmark(const Algorithm& algo, int argc, char* argv[]) {
     if (!readOptions(argc, argv, algo.name, s)) return 1;
 
     // Memory protection: the time limit does not protect the RAM, so we also limit the memory.
+    // First layer: our own counting new/delete refuses any allocation over the limit (section 2b).
+    // Second layer: we also ask the operating system for the same limit (it can fail: that is not fatal).
     if (s.memoryLimitMB > 0) {
         memoryLimitBytes() = (long long)s.memoryLimitMB * 1024 * 1024;
         if (!applyMemoryLimit(s.memoryLimitMB)) {
-            if (s.allSizes) {
-                std::cerr << "ERROR: the memory limit could not be activated, so the program will not start.\n"
-                             "(Use --memory-limit 0 to run without a limit. This is NOT recommended.)\n";
-                return 1;
-            }
-            std::cerr << "WARNING: the memory limit could not be activated. Do not run big sizes.\n";
+            std::cerr << "Note: the operating-system memory limit could not be activated; "
+                         "the program's own memory limit is still active.\n";
         }
     }
 
     std::ofstream resultFile;
+    bool writeHeader = true;
     if (!s.outFile.empty()) {
-        resultFile.open(s.outFile);
+        std::error_code ec;
+        bool fileHasData = std::filesystem::exists(s.outFile, ec) && std::filesystem::file_size(s.outFile, ec) > 0;
+        writeHeader = !(s.append && fileHasData);          // appending to a non-empty file: no second header
+        resultFile.open(s.outFile, s.append ? std::ios::app : std::ios::out);
         if (!resultFile) { std::cerr << "Cannot write " << s.outFile << "\n"; return 1; }
     }
     std::ostream& out = s.outFile.empty() ? std::cout : resultFile;
@@ -502,7 +558,7 @@ inline int runBenchmark(const Algorithm& algo, int argc, char* argv[]) {
               << " | instances per family " << s.perFamily
               << " | memory limit " << (s.memoryLimitMB > 0 ? std::to_string(s.memoryLimitMB) + " MB" : string("none")) << "\n";
 
-    out << "instance|family|n|W|time_ms|value|memory_kb|status|valid|selected_items\n";
+    if (writeHeader) out << "instance|family|n|W|time_ms|value|heap_kb|memory_kb|status|valid|selected_items\n";
 
     // The list of sizes to run.
     vector<SizeFiles> sizes;
@@ -528,6 +584,7 @@ inline int runBenchmark(const Algorithm& algo, int argc, char* argv[]) {
             break;
         }
     }
+    if (!s.onlyId.empty() && finished == 0) std::cerr << "No instance with id " << s.onlyId << " was found.\n";
     std::cerr << "Finished: " << finished << " instances.\n";
     return 0;
 }
