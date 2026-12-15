@@ -3,8 +3,6 @@
 #include <vector>
 
 
-// STUB - Member 4: replace the function below with the real highest-ratio-first strategy.
-// Keep the function name and parameters exactly as they are in include/knapsack.h.
 ResultFrac greedyRatio(const std::vector<Item>& items, int W) {
     ResultFrac r;
     int n = static_cast<int>(items.size());

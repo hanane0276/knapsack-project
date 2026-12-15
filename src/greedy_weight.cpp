@@ -2,14 +2,13 @@
 #include <algorithm>
 #include <vector>
 
-// Time O(n log n) (the sort), space O(n).
+
 ResultFrac greedyWeight(const std::vector<Item>& items, int W) {
     ResultFrac result;
     int n = (int)items.size();
-    result.fractions.assign(n, 0.0);      // fractions[i] belongs to items[i] (original order)
+    result.fractions.assign(n, 0.0);  
 
-    // 1. The positions 0..n-1, sorted by weight, lightest first (equal weights: smaller id first).
-    //    We sort positions, not the items, so the fractions stay in the original order.
+ 
     std::vector<int> order(n);
     for (int i = 0; i < n; i++) {
         order[i] = i;
@@ -25,7 +24,7 @@ ResultFrac greedyWeight(const std::vector<Item>& items, int W) {
     long long remaining = W;
     for (int index : order) {
         if (remaining <= 0) {
-            break; // the bag is full
+            break; 
         }
         const Item& item = items[index];
         if (item.weight <= remaining) {
