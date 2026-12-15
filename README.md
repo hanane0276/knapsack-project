@@ -103,7 +103,9 @@ Or all sizes at once with `--all` (results saved in `results/<algorithm>_results
 | `--all` | run every size in `data/datasets/` and save `results/<algorithm>_results.txt` | one size |
 | `--out FILE` | write the results to FILE instead of the screen | screen (`--all`: results folder) |
 | `--no-stop` | with `--all`: do not stop when a whole size fails | stop |
-| `--memory-limit M` | maximum memory in MB; beyond it the run stops with OUT_OF_MEMORY (0 = no limit) | 2048 |
+| `--only ID` | run only the instance with this id (one program launch per instance gives the real peak memory of the whole program, including the call stack: `memory_kb`) | off |
+| `--append` | add the lines to the end of the `--out` file instead of replacing it (no second header) | replace |
+| `--memory-limit M` | maximum memory in MB that the algorithm may allocate; beyond it the run stops with OUT_OF_MEMORY (0 = no limit) | 2048 |
 | `--no-items` | do not print the selected items | print them |
 
 (With no arguments at all the defaults are 1 instance per family and 1 repetition.) Use `--out` instead of `>` in PowerShell: its `>` saves the file in UTF-16.
@@ -134,7 +136,7 @@ Settings proposed for the official runs (confirm as a team):
 
 ## Protecting the computer
 
-The time limit protects the processor, not the memory. BFS (a queue that can double at every item) and DP (a table of n x W cells) can need many GB. So the runner also sets a **memory limit** (default 2048 MB): when an algorithm asks for more, the request fails and the result is recorded as `OUT_OF_MEMORY`, instead of filling the RAM. If the limit cannot be activated, the program refuses to start with `--all`.
+The time limit protects the processor, not the memory. BFS (a queue that can double at every item) and DP (a table of n x W cells) can need many GB. So the runner counts every allocation the algorithm makes and applies a **memory limit** (default 2048 MB, `--memory-limit`): when an algorithm asks for more, the request fails and the result is recorded as `OUT_OF_MEMORY`, instead of filling the RAM. The same counting gives the `heap_kb` column. The runner also asks the operating system for the same limit as a second layer (if that fails, the program prints a note and continues with its own limit).
 
 Rules for the algorithm owners (BFS, Top-Down DP, Bottom-Up DP, and the DFS versions if they store big structures):
 
@@ -168,14 +170,15 @@ Item indices start at **1**. The items of one instance appear consecutively in t
 One line per instance, same format for every algorithm, separated by `|`:
 
 ```
-instance|family|n|W|time_ms|value|memory_kb|status|valid|selected_items
+instance|family|n|W|time_ms|value|heap_kb|memory_kb|status|valid|selected_items
 ```
 
 - `status` is `OK`, `TIMEOUT`, `OUT_OF_MEMORY` or `NOT_IMPLEMENTED`. When it is not `OK`, `time_ms` and `value` are left empty: times are never estimated.
 - `valid` is `YES` when the selected items add up to the reported value and fit in the capacity, `NO` otherwise.
 - `selected_items`: item ids separated by `;` for 0/1; `id:fraction` for Fractional (only items with a fraction above 0).
-- `time_ms` is the average over the repetitions.
-- `memory_kb` is the peak memory of the whole program so far (it never decreases), so it includes the loaded instance.
+- `time_ms` is the average over the repetitions. The three Fractional (greedy) algorithms take only microseconds per call, so each repetition times a batch of calls and divides by the batch size; the 0/1 algorithms are timed on a single call.
+- `heap_kb` is the **peak memory that the algorithm allocated while running this instance** (vectors, queues, tables, ...), counted for each instance separately and not including the instance itself. Use this column to compare algorithms. It does not include the call stack used by recursion.
+- `memory_kb` is the peak memory of the whole program **so far** (it never decreases and includes the program's own baseline), so it is only a rough check; it also shows the call stack of recursive algorithms.
 
 ## Conventions
 
