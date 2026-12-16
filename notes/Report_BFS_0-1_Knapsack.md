@@ -1,161 +1,104 @@
-**Breadth-First Search (BFS)**
+# Mini-Report: Breadth-First Search (BFS)
 
-**0/1 KNAPSACK PROBLEM**
+**Problem:** 0/1 Knapsack  |  **Method:** exhaustive search  |  **Source file:** `src/bfs.cpp`  |  **Function:** `bfs`
 
-|  |
-| --- |
+## 1. Main Idea
 
-Programming language: C++17  |  Build environment: g++ on Windows
+Breadth-First Search (BFS) solves the 0/1 Knapsack Problem by exploring the possible item selections level by level, using a **FIFO queue**.
 
-**01  |  SCOPE AND INTEGRATION**
+For each item, the algorithm considers two decisions:
 
-# Responsibilities and Project Context
+- **Include** the item completely, if its weight fits in the remaining capacity.
+- **Exclude** the item.
 
-*This section documents the algorithm implemented in this report and how it connects to the shared benchmark framework.*
+Each node represents a partial solution. BFS explores all nodes at one decision level before moving to the next. It keeps the best feasible value found during the search. If the queue becomes empty, the returned solution is optimal because every feasible include/exclude combination has been considered.
 
-## 1.1 Project objective
+## 2. Data Structures
 
-The team project studies algorithmic approaches to the Knapsack Problem and compares their correctness and experimental performance. The problem is to select items under a capacity constraint while maximizing the total profit (value). The project includes both the 0/1 variant and the Fractional variant, which have different decision rules.
+| Name | Role |
+|---|---|
+| `Node` | Stores `level`, current `weight`, current `value`, and the selected item IDs. |
+| `queue` | FIFO queue containing partial solutions waiting to be explored. |
+| `bestValue` | Highest feasible value found so far; initially 0. |
+| `bestSelection` | Item IDs belonging to the best solution found so far. |
+| `timeLimit` | Maximum allowed execution time. |
+| `tooBig()` | Shared helper used to check whether adding states would exceed the memory limit. |
 
-## 1.2 Assigned responsibilities
+## 3. How It Works
 
-| Algorithm | Problem variant | Decision rule | Source file |
-| --- | --- | --- | --- |
-| Breadth-First Search (BFS) | 0/1 Knapsack | Take an item completely or leave it. | src/bfs.cpp |
+1. Create the root node with level 0, weight 0, value 0, and an empty selection. Insert it into the queue.
+2. While the queue is not empty, check the time and memory limits, then remove the oldest node.
+3. If the node's value is greater than `bestValue`, save its value and selected items.
+4. If unprocessed items remain, generate an **exclude** child for the current item.
+5. Generate an **include** child only if adding the current item's weight does not exceed capacity `W`.
+6. Insert the children at the rear of the queue. FIFO order makes the search proceed level by level.
+7. When the queue is empty, return the best solution with status `OK`. If a limit is reached, return the best solution found with the corresponding status.
 
-## 1.3 Shared software interface
+## 4. Pseudocode
 
-The source file includes the shared header runner_common.h. It keeps the exact function signature declared in include/knapsack.h and provides a small main() that delegates execution to the common runner.
+```text
+Function F-BFS (values, weights: array of [] integer, n, W: integer, timeLimit: real): Result01;
+Var Q: queue of Node; node: Node; i: integer; best_value: integer;
+    best_selection: array of [] integer;
+Begin
+  Q ← Empty_queue ();
+  Enqueue (Q, Node (level=0, weight=0, value=0, selected=empty));
+  best_value ← 0;
+  best_selection ← empty;
 
-| // 0/1 runner<br>int main(int argc, char* argv[]) {<br>    return runAlgorithm01(bfs, "bfs", argc, argv);<br>} |
-| --- |
+  While not Is_empty (Q) Do
+    If Time_expired (timeLimit) Then
+      return (best_value, best_selection, TIMEOUT);
+    EndIf;
+    If Too_big (Q) Then
+      return (best_value, best_selection, OUT_OF_MEMORY);
+    EndIf;
 
-The shared runner loads the CSV instances, measures execution time and memory, repeats runs according to its settings, and validates returned solutions. The algorithm implementation therefore focuses on solving the assigned problem while respecting the agreed interface.
+    node ← Dequeue (Q);
+    If node.value > best_value Then
+      best_value ← node.value;
+      best_selection ← node.selected;
+    EndIf;
 
-## 1.4 Input and output conventions
+    If node.level < n Then
+      i ← node.level;
+      Enqueue (Q, Node (i+1, node.weight, node.value, node.selected)); // EXCLUDE
+      If node.weight + weights[i] <= W Then
+        Enqueue (Q, Node (i+1, node.weight+weights[i],
+                           node.value+values[i], node.selected+{i})); // INCLUDE
+      EndIf;
+    EndIf;
+  Done;
 
-- Each item contains an identifier, a weight, and a value. The item identifier is preserved in the 0/1 selected-item list.
+  return (best_value, best_selection, OK);
+End;
+```
 
-- BFS returns a Result01 containing the total value, selected item IDs, and a status string.
+## 5. Theoretical Complexity Analysis
 
-- The status field reports whether execution completed normally or encountered a condition such as a time or memory limit.
+Let `n` be the number of items.
 
-The implementation was compiled as a separate executable, matching the repository Makefile design. This avoids changing the team's shared runner or the other members' source files.
+### Time complexity
 
-**02  |  ALGORITHM IMPLEMENTATION**
+The decision tree contains at most \(2^{n+1}-1\) nodes, so there are \(O(2^n)\) state expansions. In this implementation, a node may copy a selected-item list containing up to `n` IDs. Therefore, the implementation-level worst-case time bound is **\(O(n \cdot 2^n)\)**.
 
-# Breadth-First Search for 0/1 Knapsack
+### Space complexity
 
-*BFS explores candidate solutions level by level using a FIFO queue.*
+The queue can contain \(O(2^n)\) nodes in the worst case. Each node may store up to `n` selected IDs. Therefore, the implementation-level auxiliary-space bound is **\(O(n \cdot 2^n)\)**. If only the number of queue states is counted, the bound is \(O(2^n)\).
 
-## 2.1 Problem definition
+## 6. Quick-Test Results
 
-Given n items, item i has weight wᵢ and value vᵢ. The knapsack capacity is W. In the 0/1 variant, each item can be selected at most once and only in its entirety. The objective is to maximize Σvᵢxᵢ subject to Σwᵢxᵢ ≤ W, where xᵢ ∈ {0,1}.
+The BFS executable was compiled with `g++` and run through the shared benchmark runner on 10 instances with `n = 10`.
 
-## 2.2 Search-state representation
+- All 10 instances completed with status `OK`.
+- All 10 returned solutions passed the runner's validity checks.
+- Measured execution times ranged from **0.0048 ms to 0.6733 ms**.
+- The runner reported memory usage between **5300 KB and 5376 KB**.
 
-Each BFS node represents a partial decision after processing a prefix of the item list. It stores: (1) level, the index of the next item; (2) weight, the accumulated weight; (3) value, the accumulated value; and (4) selected, the IDs of items included so far.
+These are quick-test measurements, not full benchmark results. Larger instances may require substantially more time and memory because BFS has exponential growth.
 
-| Node field | Meaning |
-| --- | --- |
-| level | Number of items whose include/exclude decision has been processed. |
-| weight | Total weight of selected items so far. |
-| value | Total value of selected items so far. |
-| selected | Identifiers of selected items, used to reconstruct the solution. |
+## 7. Output and Conclusion
 
-## 2.3 Expansion strategy
+The function returns a `Result01` containing the best total value, the selected item IDs, and a status (`OK`, `TIMEOUT`, or `OUT_OF_MEMORY`).
 
-The queue starts with an empty root node. For each dequeued node, the algorithm generates an exclude-child (skip the current item) and, when the capacity allows, an include-child (take the current item). The algorithm updates the best feasible solution whenever a node with a larger value is encountered. Since items are processed in order, a node at level k has made decisions for the first k items.
-
-| Function F-BFS (values, weights: array of [] integer, n, W: integer, timeLimit: real): Result01;<br>Var Q: queue of Node; node: Node; i: integer; best_value: integer; best_selection: array of [] integer;<br>Begin<br>  Q ← Empty_queue ();<br>  Enqueue (Q, Node (level=0, weight=0, value=0, selected=empty));<br>  best_value ← 0;<br>  best_selection ← empty;<br>  While not Is_empty (Q) Do<br>    If Time_expired (timeLimit) Then<br>      return (best_value, best_selection, TIMEOUT);<br>    EndIf;<br>    If Too_big (Q) Then<br>      return (best_value, best_selection, OUT_OF_MEMORY);<br>    EndIf;<br>    node ← Dequeue (Q);<br>    If node.value > best_value Then<br>      best_value ← node.value;<br>      best_selection ← node.selected;<br>    EndIf;<br>    If node.level < n Then<br>      i ← node.level;<br>      Enqueue (Q, Node (i+1, node.weight, node.value, node.selected)); // EXCLUDE<br>      If node.weight + weights[i] <= W Then<br>        Enqueue (Q, Node (i+1, node.weight+weights[i], node.value+values[i], node.selected+{i})); // INCLUDE<br>      EndIf;<br>    EndIf;<br>  Done;<br>  return (best_value, best_selection, OK);<br>End; |
-| --- |
-
-*Pseudocode notation: ← denotes assignment, and Function/Var/Begin/End delimit the procedure. Node(level, weight, value, selected) is the search state described in Section 2.2.*
-
-## 2.4 Limits and correctness validation
-
-The implementation checks the elapsed time against the supplied timeLimit. Before adding new queue states, it checks the estimated memory usage through the shared tooBig() helper and returns OUT_OF_MEMORY if the configured limit would be exceeded. The benchmark runner independently checks that selected IDs are valid and unique, that the total weight does not exceed W, and that the reported value matches the selected items.
-
-BFS is an exact exhaustive search when it finishes normally: every feasible include/exclude combination is represented by a path in the search tree. The implementation does not use branch-and-bound pruning, so the search can become expensive as n grows.
-
-## 2.5 Main Idea
-
-The main idea of Breadth-First Search for 0/1 Knapsack is to examine the include-or-exclude choices for the items systematically, one decision level at a time. A FIFO queue stores partial solutions. Every item is either selected completely or not selected; fractions are not allowed. The best feasible value found during the search is retained.
-
-## 2.6 How the Algorithm Works
-
-1. Start with a root state containing level 0, weight 0, value 0, and an empty selected-item list; place it in the queue.
-
-2. Remove the oldest state from the queue. Update the best solution if this state has a greater value.
-
-3. If items remain, create an exclude-child that skips the current item. Create an include-child only when adding the current item does not exceed capacity W.
-
-4. Add the generated children to the rear of the queue. Because the queue is FIFO, states are explored level by level.
-
-5. Continue until the queue is empty, or return the best solution with TIMEOUT or OUT_OF_MEMORY if the configured limit is reached. A normal completion is optimal because all feasible include/exclude combinations are explored.
-
-## 2.7 Theoretical Time and Space Complexity
-
-Let n be the number of items. The decision tree has at most 2ⁿ complete include/exclude combinations and 2ⁿ⁺¹ − 1 total states. Thus, the number of state expansions is O(2ⁿ). In this implementation, each state can copy a selected-item list of up to n identifiers; including this per-state copying cost gives a worst-case running-time bound of O(n·2ⁿ).
-
-The queue can contain O(2ⁿ) states in the worst case. Since each queued state may store up to O(n) selected identifiers, the implementation-level auxiliary-space bound is O(n·2ⁿ). If only the number of queued states is counted and selection lists are ignored, the queue-state bound is O(2ⁿ).
-
-**03  |  EXPERIMENTAL RESULTS AND CONCLUSION**
-
-# BFS: Compilation, Quick-Test Results and Summary
-
-*The following measurements are copied from the successful local run of bin/bfs.exe.*
-
-## 3.1 Build and execution
-
-| g++ -O2 -std=c++17 -Wall src/bfs.cpp -o bin/bfs.exe -static<br>.\bin\bfs.exe |
-| --- |
-
-The executable started successfully and used the runner's quick-test defaults: 10 seconds time limit, one repetition, one instance per family, and a 2048 MB memory limit.
-
-## 3.2 Results for the ten n = 10 instances
-
-| Family | W | Value | Time (ms) | Status | Valid |
-| --- | --- | --- | --- | --- | --- |
-| Uncorrelated | 2382 | 3310 | 0.0978 | OK | YES |
-| Weakly correlated | 3220 | 3105 | 0.2117 | OK | YES |
-| Strongly correlated | 2320 | 3112 | 0.2428 | OK | YES |
-| Subset sum | 1911 | 1911 | 0.1655 | OK | YES |
-| Inverse strongly correlated | 2537 | 2130 | 0.2054 | OK | YES |
-| Almost equal weights | 2986 | 3712 | 0.2017 | OK | YES |
-| Multiple optima | 240 | 2890 | 0.2413 | OK | YES |
-| Greedy trap | 996 | 996 | 0.0074 | OK | YES |
-| Small capacity | 288 | 1288 | 0.0048 | OK | YES |
-| Large capacity | 6363 | 4756 | 0.6733 | OK | YES |
-
-## 3.3 Interpretation
-
-- All 10 tested instances finished with status OK.
-
-- All 10 returned solutions were accepted by the runner's validation (valid = YES).
-
-- The measured execution times ranged from 0.0048 ms to 0.6733 ms for these small instances.
-
-- The runner reported memory values between 5300 KB and 5376 KB in the displayed output.
-
-These results confirm that the BFS implementation is integrated correctly and returns valid solutions for the quick-test set. They do not establish performance for large n: BFS explores an exponential search space, and larger instances must be benchmarked separately under the team's agreed settings.
-
-## 3.4 Complexity
-
-| Measure | Complexity / explanation |
-| --- | --- |
-| Time | O(2ⁿ) state expansions; O(n·2ⁿ) implementation-level time when copying selected-item vectors of up to n IDs for generated states. |
-| Queue space | O(2ⁿ) queued states in the worst case. |
-| Stored selections | O(n·2ⁿ) worst-case storage because each queued state may carry up to n selected IDs. |
-
-## 3.5 Final contribution
-
-BFS was implemented and integrated in the team's C++17 repository as src/bfs.cpp. The program compiled successfully with g++, ran through the shared benchmark runner, and passed all 10 quick-test validity checks.
-
-The changes were committed and pushed to the team's GitHub main branch (commit f318c91). The quick-test results provide an initial correctness and integration check. Before the final project report is submitted, the team should run the full benchmark configuration on the required dataset sizes, preserve the generated result files, and use those complete measurements for performance graphs and conclusions.
-
-## 3.6 Reproducibility note
-
-The reported values are the observed output from the local quick tests, not theoretical estimates. Timing measurements are environment-dependent and may vary between runs. The test configuration should always be stated when comparing results.
-
-Repository: https://github.com/hanane0276/knapsack-project
+BFS is an exact method for 0/1 Knapsack when it finishes normally. Its main disadvantage is its exponential time and memory consumption, which can make it unsuitable for large instances.
