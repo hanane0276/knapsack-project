@@ -42,35 +42,51 @@ expired, the function returns the status `TIMEOUT` instead of a result.
 ## 3. Pseudocode
 
 ``` text
-RECURSIVE-DFS(items, W):
-    n ← number of items
-    best ← 0
-    bestSel ← empty list
-    current ← empty list
+Function Recursive-DFS-KP (values, weights: array of [] integer, n, W: integer): (integer, array of [] integer, integer);
+Var best, size, bestSize: integer; current, bestSel: array of [] integer; timedOut: boolean;
+Begin
+    best ← 0;
+    size ← 0;
+    bestSize ← 0;
+    timedOut ← false;
+    DFS(1, W, 0);
+    If timedOut Then
+        return TIMEOUT;
+    EndIf;
+    return best, bestSel, bestSize;
+End;
 
-    DFS(0, W, 0)
-
-    IF the time limit expired:
-        RETURN TIMEOUT
-    RETURN best, bestSel
-
-DFS(i, cap, val):
-    IF the time limit expired:
-        stop the search
-
-    IF i = n:
-        IF val > best:
-            best ← val
-            bestSel ← copy of current
-        RETURN
-
-    DFS(i + 1, cap, val)                          // skip item i
-
-    IF weight[i] ≤ cap:                           // take item i
-        APPEND(current, id[i])
-        DFS(i + 1, cap - weight[i], val + value[i])
-        REMOVE LAST(current)                      // backtrack
+Procedure DFS (i, cap, val: integer);
+Var k: integer;
+Begin
+    If TimeExpired() Then       
+        timedOut ← true;
+    EndIf;
+    If timedOut Then
+        return;
+    EndIf;
+    If i > n Then              
+        If val > best Then
+            best ← val;
+            For k←0 to size-1 Do
+                bestSel[k] ← current[k];
+            Done;
+            bestSize ← size;
+        EndIf;
+        return;
+    EndIf;
+    DFS(i+1, cap, val);         
+    If weights[i] ≤ cap Then    
+        current[size] ← i;
+        size ++;
+        DFS(i+1, cap - weights[i], val + values[i]);
+        size --;            
+    EndIf;
+End;
 ```
+
+The variables `values`, `weights`, `n`, `best`, `size`, `bestSize`,
+`current`, `bestSel` and `timedOut` are shared by the two routines.
 
 ## 4. Theoretical Complexity Analysis
 
