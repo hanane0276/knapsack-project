@@ -101,7 +101,7 @@ Or all sizes at once with `--all` (results saved in `results/<algorithm>_results
 | `--time-limit S` | time limit in seconds for one run | 10 |
 | `--reps R` | repetitions used to average the time | 3 |
 | `--all` | run every size in `data/datasets/` and save `results/<algorithm>_results.txt` | one size |
-| `--out FILE` | write the results to FILE instead of the screen | screen (`--all`: results folder) |
+| `--out FILE` | write the results to FILE instead of the screen. **Always use it for official runs** | screen |
 | `--no-stop` | with `--all`: do not stop when a whole size fails | stop |
 | `--only ID` | run only the instance with this id (one program launch per instance gives the real peak memory of the whole program, including the call stack: `memory_kb`) | off |
 | `--append` | add the lines to the end of the `--out` file instead of replacing it (no second header) | replace |
@@ -114,14 +114,22 @@ Or all sizes at once with `--all` (results saved in `results/<algorithm>_results
 
 The official results are produced **once, by one person, on one laptop**, so all times are comparable. They must come from an **optimized build** (`-O2`; the Run button does not optimize).
 
-For each algorithm, compile it with `-O2` and run it with `--all`. It goes through **every size** found in `data/datasets/` (n = 10, 20, ...) and saves everything in `results/<algorithm>_results.txt`:
+For each algorithm, compile it with `-O2` and run it with `--all` **and an explicit `--out` file**. It goes through **every size** found in `data/datasets/` (n = 10, 20, ...) and saves everything in the file you give:
 
 ```
 g++ -O2 -std=c++17 src/greedy_weight.cpp -o bin/greedy_weight.exe
-bin\greedy_weight.exe --all
+bin\greedy_weight.exe --all --time-limit 60 --per-family 3 --reps 3 --memory-limit 2048 --out results/greedy_weight_results.txt
 ```
 
-Run both commands from the project folder (the one that contains `src/` and `data/`), and create the `bin/` folder first if it does not exist. Repeat for the 8 algorithms (or run `make` in the MSYS2 terminal, which builds all 8 into `bin/`).
+Run both commands from the project folder (the one that contains `src/` and `data/`), and create the `bin/` and `results/` folders first if they do not exist. Repeat for the 8 algorithms, changing the name in the three places (source file, executable, result file). Or run `make` in the MSYS2 terminal (it builds all 8 into `bin/`), then run all 8 from PowerShell with this loop:
+
+```
+foreach ($a in "recursive_dfs","iterative_dfs","bfs","dp_topdown","dp_bottomup","greedy_value","greedy_weight","greedy_ratio") {
+    & ".\bin\$a.exe" --all --time-limit 60 --per-family 3 --reps 3 --memory-limit 2048 --out "results/${a}_results.txt"
+}
+```
+
+Always pass `--out`: on some laptops a run without it exits silently (see *Known issue* below). The result file names must stay `results/<algorithm>_results.txt`, because the graph script reads these eight files.
 
 If every instance of one size fails (TIMEOUT or OUT_OF_MEMORY), the program stops there, because larger sizes will fail too. Use `--no-stop` to continue anyway.
 
@@ -155,6 +163,14 @@ bin\bfs.exe --all --no-stop --per-family 1 --time-limit 10 --out results\bfs_big
 ```
 
 Each size is an independent random dataset (the n = 10 items are not the first items of n = 20), so compare sizes within the same family.
+
+## Known issue: silent exit
+
+On one team laptop, running a program **without `--out`** (or with no arguments) printed nothing and returned to the prompt; the exit code was `-1073740940` (`0xC0000374`, Windows heap corruption). The same commands work on the other laptops, and runs with `--out` work. The exact cause was not identified. If you see the same behavior:
+
+- add `--out results/<algorithm>_results.txt` to the command;
+- check the exit code with `$LASTEXITCODE` in PowerShell;
+- do the official runs on a laptop where the programs run normally, and write that laptop, the g++ version and the flags in the report (Experimental Setup).
 
 ## Data format
 
