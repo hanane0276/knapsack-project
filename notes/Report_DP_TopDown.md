@@ -18,8 +18,8 @@ memoization, and it avoids a huge amount of repeated work.
 We describe each situation by two numbers, and we define:
 
 -   **State:** `dp(i, c)` is the best value we can get using the items
-    from position `i` to the end, when the remaining capacity is `c`.
--   **Base case:** `dp(n, c) = 0`, because with no item left there is
+    from item `i` to item `n`, when the remaining capacity is `c`.
+-   **Base case:** `dp(n + 1, c) = 0`, because with no item left there is
     nothing more to gain.
 -   **Recurrence:** if item `i` is too heavy for the capacity `c`, then
     `dp(i, c) = dp(i + 1, c)`. Otherwise we pick the better of the two
@@ -34,13 +34,13 @@ The steps are:
     status `OUT_OF_MEMORY`.
 2.  Create the table and fill every cell with -1, which means "not
     computed yet".
-3.  Call `dp(0, W)`. In each call:
+3.  Call `dp(1, W)`. In each call:
     -   If there is no item left, return 0.
     -   If the cell for this state already holds an answer, return it
         without any further work.
     -   Otherwise compute the answer from the recurrence, write it in the
         cell, and return it.
-4.  The result of `dp(0, W)` is the best value. If the time limit expired
+4.  The result of `dp(1, W)` is the best value. If the time limit expired
     during the search, return the status `TIMEOUT` instead.
 5.  To find which items were chosen, walk through the items from the first
     to the last with the capacity `c` starting at `W`. If `dp(i, c)` is
@@ -54,42 +54,53 @@ filled.
 ## 3. Pseudocode
 
 ``` text
-TOP-DOWN-DP(items, W):
-    n ← number of items
+Function Top-Down-KP (values, weights: array of [] integer, n, W: integer): (integer, array of [] integer, integer);
+Var dp: array of [,] integer; S: array of [] integer; i, c, size, best: integer;
+Begin
+    If (n+1)×(W+1) cells do not fit in the memory limit Then
+        return OUT_OF_MEMORY;
+    EndIf;
+    For i←1 to n+1 Do
+        For c←0 to W Do
+            dp[i,c] ← -1;       
+        Done;
+    Done;
+    best ← Solve(1, W);
+    If the time limit expired Then
+        return TIMEOUT;
+    EndIf;
+    c ← W;
+    size ← 0;
+    For i←1 to n Do
+        If Solve(i,c) ≠ Solve(i+1,c) Then      
+            c ← c - weights[i];
+            S[size] ← i;
+            size ++;
+        EndIf;
+    Done;
+    return best, S, size;
+End;
 
-    IF (n + 1) × (W + 1) cells do not fit in the memory limit:
-        RETURN OUT_OF_MEMORY
-
-    memo ← table of size (n + 1) × (W + 1) filled with -1
-
-    answer ← SOLVE(0, W)
-    IF the time limit expired:
-        RETURN TIMEOUT
-
-    selected ← empty list
-    c ← W
-    FOR i FROM 0 TO n - 1:
-        IF SOLVE(i, c) ≠ SOLVE(i + 1, c):         // item i was taken
-            APPEND(selected, id[i])
-            c ← c - weight[i]
-
-    RETURN answer, selected
-
-SOLVE(i, c):
-    IF i = n:
-        RETURN 0
-
-    IF memo[i][c] ≠ -1:
-        RETURN memo[i][c]                          // already computed
-
-    best ← SOLVE(i + 1, c)                         // skip item i
-
-    IF weight[i] ≤ c:                              // take item i
-        best ← MAX(best, value[i] + SOLVE(i + 1, c - weight[i]))
-
-    memo[i][c] ← best
-    RETURN best
+Function Solve (i, c: integer): integer;
+Var best: integer;
+Begin
+    If i > n Then
+        return 0;
+    EndIf;
+    If dp[i,c] ≠ -1 Then        
+        return dp[i,c];
+    EndIf;
+    best ← Solve(i+1, c);      
+    If weights[i] ≤ c Then      
+        best ← Max(values[i] + Solve(i+1, c - weights[i]), best);
+    EndIf;
+    dp[i,c] ← best;
+    return best;
+End;
 ```
+
+The table `dp` and the data `values`, `weights` and `n` are shared by the
+two functions.
 
 ## 4. Theoretical Complexity Analysis
 
