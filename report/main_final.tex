@@ -1,0 +1,952 @@
+% ============================================================
+%  Knapsack Problem - Technical Report
+%  Compile with pdfLaTeX (default engine on Overleaf)
+% ============================================================
+\documentclass[10pt,a4paper]{article}
+
+% ---------- Packages ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}      % nice tables
+\usepackage{array}
+\usepackage{graphicx}      % figures (graphs made by the Python script)
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{listings}      % pseudocode / code blocks
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{amsthm}
+\usepackage{tikz}
+
+\newtheorem{proposition}{Proposition}
+
+% Text still to confirm or fill in (shown in red; search for \fillin before submitting)
+\newcommand{\fillin}[1]{\textcolor{red}{[#1]}}
+
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}   % avoids lines that are too wide
+
+% ---------- Style of the pseudocode blocks ----------
+\lstdefinestyle{pseudo}{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  keepspaces=true,
+  xleftmargin=0.5em,
+  showstringspaces=false
+}
+\lstset{style=pseudo}
+
+% Pascal-like pseudocode: bold keywords, grey comments, and ASCII shortcuts for the symbols
+\lstdefinelanguage{lecture}{
+  morekeywords={Function,Procedure,Var,Begin,End,If,Then,Else,EndIf,For,To,Downto,Do,Done,While,return,not,and,or},
+  sensitive=true,
+  morecomment=[l]{//},
+  literate={<-}{{$\leftarrow$}}1 {<=}{{$\leq$}}1 {>=}{{$\geq$}}1 {!=}{{$\neq$}}1
+}
+\lstset{language=lecture, keywordstyle=\bfseries, commentstyle=\itshape\color{gray}}
+\renewcommand{\lstlistingname}{Algorithm}
+\captionsetup[lstlisting]{font=small,labelfont=bf,skip=4pt}
+
+\begin{document}
+
+% ============================================================
+%  TITLE PAGE
+% ============================================================
+\begin{titlepage}
+  \centering
+  {\large USTHB -- Bab-Ezzouar\par}
+  {\large Computer Science Faculty\par}
+  {\large SOFT.ENG-ING3 \quad 2026 / 2027\par}
+  \vspace{2cm}
+  {\Large Advanced Algorithms and Complexity\par}
+  \vspace{1.5cm}
+  {\Huge\bfseries The Knapsack Problem\par}
+  \vspace{0.5cm}
+  {\Large Implementation and Experimental Performance Analysis\par}
+  \vspace{2cm}
+  {\large\bfseries Team members\par}
+  \vspace{0.5cm}
+  \begin{tabular}{l}
+    HAMIDI Assala\\
+    ABBAD Hanane\\
+    MASSOUTER Meriem\\
+    BANOUN Lydia
+  \end{tabular}
+  \vfill
+  {\large December 2026\par}
+\end{titlepage}
+
+\pagenumbering{gobble} % no number on the contents page
+
+\setcounter{tocdepth}{2}
+\tableofcontents
+\newpage
+\pagenumbering{arabic} % page 1 = Introduction
+
+% ============================================================
+%  1. INTRODUCTION
+% ============================================================
+\section{Introduction}
+
+The Knapsack Problem is a classic combinatorial optimization problem. A set of items is given, each with a weight and a value, together with a knapsack of limited capacity. The objective is to choose items that maximize the total value without exceeding the capacity. The problem appears in many practical situations, such as resource allocation, cargo loading and budget selection, and it is a standard example for comparing algorithm design paradigms.
+
+This project studies two variants of the problem. In the \textbf{0/1 Knapsack Problem}, each item is either taken entirely or left out. In the \textbf{Fractional Knapsack Problem}, items can be divided and any fraction of an item may be taken. The two variants have very different difficulty: the 0/1 variant is NP-hard, while the fractional variant can be solved in polynomial time by a greedy algorithm.
+
+Eight algorithms are implemented. For the 0/1 variant we use exhaustive search (recursive DFS, iterative DFS and BFS) and dynamic programming (top-down with memoization and bottom-up with tabulation). For the fractional variant we use three greedy strategies: highest value first, lowest weight first, and highest value-to-weight ratio first.
+
+The objective of the project is to implement these algorithms and evaluate them experimentally on the benchmark datasets provided by the professor. We measure execution time and memory consumption, compare the algorithms with each other, and analyze the relationship between theoretical complexity and practical performance, including the problem sizes beyond which each approach becomes impractical.
+
+The rest of the report is organized as follows. Section~2 gives the formal definition of the two problems. Section~3 presents the design of each algorithm (operating principle and data structures), and Section~4 gives its theoretical complexity, the implementation details and the pseudocode. Section~5 presents the experimental setup, Section~6 reports the results and the comparative analysis, Section~7 concludes, and Section~8 states the contribution of each team member.
+
+% ============================================================
+%  2. PROBLEM DEFINITION
+% ============================================================
+\section{Problem Definition}
+
+\subsection{0/1 Knapsack Problem}
+
+Given a set of $n$ items, each item $i$ has:
+\begin{itemize}[nosep]
+  \item a weight $w_i$;
+  \item a value $v_i$.
+\end{itemize}
+
+The knapsack has a maximum capacity $W$.
+
+The objective is to select a subset of items that maximizes the total value while ensuring that their total weight does not exceed the knapsack capacity. Each item must either be selected entirely or not selected.
+
+\textbf{Mathematical formulation:}
+\[
+\max \sum_{i=1}^{n} v_i x_i
+\]
+subject to
+\[
+\sum_{i=1}^{n} w_i x_i \leq W
+\]
+\[
+x_i \in \{0,1\}, \quad i=1,\ldots,n
+\]
+
+where:
+\begin{itemize}[nosep]
+  \item $x_i=1$ if item $i$ is selected;
+  \item $x_i=0$ otherwise;
+  \item $W$ is the maximum capacity of the knapsack.
+\end{itemize}
+
+\subsection{Fractional Knapsack Problem}
+
+The Fractional Knapsack Problem has the same objective and capacity constraint as the 0/1 variant. However, items can be divided, so it is possible to select only a fraction of an item.
+
+The objective is to maximize the total value while ensuring that the total selected weight does not exceed the knapsack capacity.
+
+\textbf{Mathematical formulation:}
+\[
+\max \sum_{i=1}^{n} v_i x_i
+\]
+subject to
+\[
+\sum_{i=1}^{n} w_i x_i \leq W
+\]
+\[
+0 \leq x_i \leq 1, \quad i=1,\ldots,n
+\]
+
+where:
+\begin{itemize}[nosep]
+  \item $x_i$ represents the fraction of item $i$ selected;
+  \item $x_i=0$ means the item is not selected;
+  \item $x_i=1$ means the entire item is selected;
+  \item $0<x_i<1$ means only a fraction of the item is selected;
+  \item $W$ is the maximum capacity of the knapsack.
+\end{itemize}
+
+\subsection{Assumptions and Output}
+
+In all instances, the weights $w_i$, the values $v_i$ and the capacity $W$ are non-negative integers, and the items are numbered from 1 to $n$. A selection is \emph{feasible} if its total weight does not exceed $W$; it is \emph{optimal} if no other feasible selection has a larger total value.
+
+An algorithm must return the total value it obtains together with the solution itself: for the 0/1 problem, the identifiers of the selected items; for the fractional problem, the fraction $x_i$ taken from each selected item. The exact algorithms (exhaustive search and dynamic programming for the 0/1 problem, and the value-to-weight ratio strategy for the fractional problem) return an optimal value, whereas the two other greedy strategies of the fractional problem only guarantee a feasible one, whose quality is evaluated experimentally.
+
+
+% ============================================================
+%  3. ALGORITHM DESIGN AND IMPLEMENTATION
+% ============================================================
+\section{Algorithm Design and Implementation}
+\label{sec:design}
+
+This section presents, for each of the eight algorithms, its operating principle and the data structures it uses. The theoretical complexities, the implementation details and the pseudocode are given in Section~\ref{sec:analysis}.
+
+\subsection{Exhaustive Search (0/1 Knapsack)}
+Exhaustive search examines every feasible selection of items. The selections are organized as a binary \emph{decision tree} (Figure~\ref{fig:tree}). A node at level $k$ is a partial solution in which items $1,\ldots,k$ have been decided; its two children correspond to \emph{excluding} item $k+1$ or \emph{including} it. The include child is generated only if the item still fits in the remaining capacity, which is the only pruning used: there is no bound, no sorting and no heuristic. A node at level $n$ is a complete selection, and the algorithm returns the best of them. When $W \ge \sum_i w_i$ nothing is ever pruned, and the tree has $2^{n+1}-1$ nodes and $2^n$ leaves.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  level distance=1.15cm,
+  level 1/.style={sibling distance=4.6cm},
+  level 2/.style={sibling distance=2.3cm},
+  level 3/.style={sibling distance=1.15cm},
+  nd/.style={circle,draw,inner sep=1.2pt,minimum size=4mm},
+  lf/.style={draw,rounded corners=1pt,inner sep=2pt,font=\scriptsize},
+  every edge quotes/.style={font=\scriptsize}]
+\node[nd] {}
+  child { node[nd] {}
+    child { node[nd] {}
+      child { node[lf] {000} edge from parent node[left,font=\scriptsize] {0} }
+      child { node[lf] {001} edge from parent node[right,font=\scriptsize] {1} }
+      edge from parent node[left,font=\scriptsize] {0} }
+    child { node[nd] {}
+      child { node[lf] {010} edge from parent node[left,font=\scriptsize] {0} }
+      child { node[lf] {011} edge from parent node[right,font=\scriptsize] {1} }
+      edge from parent node[right,font=\scriptsize] {1} }
+    edge from parent node[above left,font=\scriptsize] {$x_1{=}0$} }
+  child { node[nd] {}
+    child { node[nd] {}
+      child { node[lf] {100} edge from parent node[left,font=\scriptsize] {0} }
+      child { node[lf] {101} edge from parent node[right,font=\scriptsize] {1} }
+      edge from parent node[left,font=\scriptsize] {0} }
+    child { node[nd] {}
+      child { node[lf] {110} edge from parent node[left,font=\scriptsize] {0} }
+      child { node[lf] {111} edge from parent node[right,font=\scriptsize] {1} }
+      edge from parent node[right,font=\scriptsize] {1} }
+    edge from parent node[above right,font=\scriptsize] {$x_1{=}1$} };
+\node[font=\scriptsize,anchor=east] at (-4.7,-1.15) {level 1: item 1};
+\node[font=\scriptsize,anchor=east] at (-4.7,-2.30) {level 2: item 2};
+\node[font=\scriptsize,anchor=east] at (-4.7,-3.45) {level 3: item 3};
+\end{tikzpicture}
+\caption{Decision tree for $n=3$ items. An edge labelled $0$ excludes the item decided at that level, an edge labelled $1$ includes it. The leaves are the $2^3$ candidate selections $x_1x_2x_3$.}
+\label{fig:tree}
+\end{figure}
+
+The three algorithms below explore exactly the same tree, so they always return the same optimal value. They differ in the \emph{order} in which they visit the nodes, and therefore in the memory they need.
+
+A depth-first search keeps only the path from the root to the current node and the siblings still waiting along that path, that is $O(n)$ nodes. A breadth-first search keeps a whole level of the tree, which can contain up to $2^n$ nodes. This is the origin of the large difference in memory between the two families of algorithms.
+
+\subsubsection{Recursive DFS}
+
+\paragraph{Principle.} The procedure \texttt{DFS(i, cap, val)} decides item $i$ when the remaining capacity is \texttt{cap} and the current value is \texttt{val}. It first explores the exclude branch, then the include branch if $w_i \le \texttt{cap}$. When all the items are decided ($i>n$), the value is compared with the best one found so far, and the current selection is copied if it is better. After the include call returns, the item is removed from the current selection (\emph{backtracking}), so one array describes the path being explored. The clock is read once every $65\,536$ calls; once the time limit has expired, the pending calls return immediately and the function reports \texttt{TIMEOUT}.
+
+\paragraph{Data structures.} Two arrays of at most $n$ identifiers (\texttt{current}, the selection on the current path, and \texttt{bestSel}, a copy of the best selection), the best value and the two sizes, a call counter, a boolean \texttt{timedOut}, and the call stack of the program, which holds one frame per level of the tree.
+
+\subsubsection{Iterative DFS}
+
+\paragraph{Principle.} Iterative DFS explores the same tree without recursion: the nodes waiting to be explored are kept in an explicit \emph{stack}, and the algorithm repeatedly pops the node on top. Each stack entry is a \texttt{State} $=($\texttt{next}, \texttt{weight}, \texttt{value}, \texttt{took}$)$: the next item to decide, the weight and the value of the selection so far, and the last decision ($1$ = taken, $0$ = skipped). A state plays the role of one recursive call. When a state is popped, its last decision is written in \texttt{path[next-1]}. If \texttt{next} $=n+1$, the selection is complete and is compared with the best one. Otherwise the algorithm pushes the \emph{skip} state and then, if the item fits, the \emph{take} state. Because the stack is last-in first-out, the take state is explored first, so the search goes deep before it goes wide.
+
+A single shared array \texttt{path} is enough to rebuild the selection. When a waiting sibling is popped, the entries of \texttt{path} before its own level still hold the decisions of its ancestors, because only deeper entries were overwritten while the other branch was explored. A state therefore does not need to carry its own list of items, which keeps the memory linear.
+
+\paragraph{Data structures.} The stack of \texttt{State} records (a vector used with \texttt{push\_back} and \texttt{pop\_back}); the arrays \texttt{path} and \texttt{bestPath} of $n$ entries ($1$ if the item is taken); and the best value, stored as a 64-bit integer. The deadline is checked every $100\,000$ states.
+
+\subsubsection{BFS}
+
+\paragraph{Principle.} BFS explores the tree level by level with a first-in first-out \emph{queue}. Each \texttt{Node} stores the level (the number of items already decided), the current weight, the current value, and the list of the identifiers selected so far. The algorithm repeatedly removes the oldest node. Every node is a feasible partial selection, so its value is compared with the best one at once. If items remain, it appends an \emph{exclude} child and, if the item fits, an \emph{include} child at the rear of the queue. The FIFO order makes all the nodes of one level leave the queue before any node of the next level. When the queue is empty, every feasible selection has been considered and the best one is optimal. The algorithm also checks the time limit and the estimated memory of the queue; when one is exceeded, it returns the best selection found so far with the status \texttt{TIMEOUT} or \texttt{OUT\_OF\_MEMORY}.
+
+\paragraph{Data structures.} A queue of \texttt{Node} records, a counter of the memory held by the queue, the best value and the best selection (a list of identifiers). Each node carries its own list, because with a queue there is no shared path as in DFS: nodes of different branches are in memory at the same time.
+
+\subsection{Dynamic Programming (0/1 Knapsack)}
+
+Both dynamic-programming algorithms rely on two properties of the problem. First, the problem has an \emph{optimal substructure}: once item $i$ is decided, what remains is the same problem on the other items with the remaining capacity. Second, the subproblems \emph{overlap}: in the decision tree, many different nodes lead to the same pair (items still to decide, remaining capacity), and exhaustive search solves that subproblem again each time. A subproblem is identified by an item position and a capacity, so there are at most $(n+1)(W+1)$ distinct ones, and dynamic programming solves each of them only once. The running time $O(nW)$ is \emph{pseudo-polynomial}: it is polynomial in the \emph{value} of $W$ but exponential in the number of bits $\log_2 W$ needed to write it. Dynamic programming is therefore very efficient when $W$ is moderate, but the table of $(n+1)(W+1)$ cells can become too large when $W$ is very large. For this reason both implementations compute the size of the table before allocating it and return \texttt{OUT\_OF\_MEMORY} if it does not fit in the memory limit.
+
+\subsubsection{Top-Down with Memoization}
+
+\paragraph{State, recurrence and base case.} Let $f(i,c)$ be the best value that can be obtained with items $i,\ldots,n$ when the remaining capacity is $c$. The base case is $f(n+1,c)=0$: with no item left there is nothing to gain. The recurrence is
+\[
+f(i,c)=\begin{cases}
+f(i+1,c) & \text{if } w_i > c,\\[2pt]
+\max\bigl(f(i+1,c),\; v_i + f(i+1,c-w_i)\bigr) & \text{otherwise,}
+\end{cases}
+\]
+where the first term of the maximum is skipping item $i$ and the second is taking it. The answer is $f(1,W)$.
+
+\paragraph{Principle.} The function \texttt{Solve(i, c)} evaluates this recurrence recursively, exactly as recursive DFS would, but stores each answer in a \emph{memo table} initialised with $-1$ (``not computed''). A call first looks in the table and returns the stored value if there is one; otherwise it computes the value, stores it, and returns it. To find the selected items, the algorithm walks through the items from $1$ to $n$ with $c=W$: item $i$ was taken if and only if $f(i,c)\ne f(i+1,c)$, and in that case $c$ is reduced by $w_i$. This reconstruction only reads values that are already in the table. The time limit is checked during the recursion, once every $65\,536$ newly computed states; when it expires, the recursion unwinds, nothing partial is stored, and the function returns \texttt{TIMEOUT}.
+
+\paragraph{Data structures.} A memo table of $(n+1)\times(W+1)$ 64-bit integers, a step counter, the recursion stack (depth at most $n+1$), and the list of selected identifiers.
+
+\subsubsection{Bottom-Up with Tabulation}
+
+\paragraph{State, recurrence and base cases.} Let $T[i][c]$ be the best value that can be obtained with the \emph{first} $i$ items and capacity $c$. The base cases are $T[0][c]=0$ for all $c$ (no item) and $T[i][0]=0$ for all $i$ (no capacity). The recurrence is
+\[
+T[i][c]=\begin{cases}
+T[i-1][c] & \text{if } w_i > c,\\[2pt]
+\max\bigl(T[i-1][c],\; T[i-1][c-w_i]+v_i\bigr) & \text{otherwise,}
+\end{cases}
+\]
+and the answer is $T[n][W]$.
+
+\paragraph{Principle.} The table is filled iteratively, from the small cases to the large ones: $i$ goes from $1$ to $n$ (one row per item) and $c$ from $1$ to $W$ in each row. With this order, the cells $T[i-1][c]$ and $T[i-1][c-w_i]$ needed by $T[i][c]$ are already computed, because they belong to the previous row. No recursion is needed. The selected items are recovered by walking backwards from $(n,W)$: if $T[i][c]\ne T[i-1][c]$, item $i$ was taken, its identifier is saved and $c$ is reduced by $w_i$; otherwise item $i$ was not taken. The time limit is checked once every $100$ rows, and the memory is checked before the table is allocated.
+
+\paragraph{Data structures.} A two-dimensional table of $(n+1)\times(W+1)$ 64-bit integers, and the list of selected identifiers. The whole table is kept, and not only the last row, because the reconstruction needs it.
+
+\subsection{Greedy Strategies (Fractional Knapsack)}
+
+In the fractional problem, a greedy algorithm builds the solution step by step with one rule: it ranks the items by a criterion, then goes through them in that order, taking each item entirely if it fits in the remaining capacity, and otherwise taking the fraction that fills the knapsack and stopping. A choice is never reconsidered. The three strategies differ only in the ranking criterion:
+\begin{itemize}[nosep]
+  \item \textbf{Highest value first:} decreasing $v_i$;
+  \item \textbf{Lowest weight first:} increasing $w_i$;
+  \item \textbf{Highest value-to-weight ratio first:} decreasing $v_i/w_i$. Two ratios are compared by cross-multiplication ($i$ before $j$ if $v_i w_j > v_j w_i$), which avoids floating-point divisions in the comparisons.
+\end{itemize}
+In all three, ties are broken by the smaller item identifier.
+
+\subsubsection{Highest Value First}
+
+Items are ranked by decreasing value, so the most valuable item is considered first. The strategy ignores the weight of the items: a very valuable item that is also very heavy is taken first, and it may use almost all the capacity for a small value per unit of weight. It is therefore not guaranteed to be optimal (see Table~\ref{tab:greedy-examples}), and it is implemented as a strategy to compare with the others.
+
+\subsubsection{Lowest Weight First}
+
+Items are ranked by increasing weight, so the lightest item is considered first. The strategy ignores the values: it tries to fit as many items as possible, which is good when light items are also valuable and bad otherwise. It is not guaranteed to be optimal (Table~\ref{tab:greedy-examples}). Taking a light item of little value uses capacity that a more valuable item would have used better.
+
+\subsubsection{Highest Value-to-Weight Ratio First}
+
+Items are ranked by decreasing ratio $r_i=v_i/w_i$, the value obtained per unit of capacity. Unlike the two previous strategies, this one is \emph{optimal} for the fractional problem (proof in Section~\ref{sec:greedy-opt}).
+
+% ============================================================
+%  4. THEORETICAL COMPLEXITY ANALYSIS AND IMPLEMENTATION DETAILS
+% ============================================================
+\section{Theoretical Complexity Analysis and Implementation Details}
+\label{sec:analysis}
+
+\subsection{Theoretical Complexity Analysis}
+
+All complexities are worst-case bounds expressed in $n$ (the number of items) and $W$ (the capacity).
+
+\subsubsection{Exhaustive Search}
+\paragraph{Recursive DFS.} Each call decides one item and makes at most two recursive calls, so the time satisfies $T(n)=2\,T(n-1)+O(1)$, that is, the recursion tree has at most $2^{n+1}-1$ nodes, each processed in constant time. The worst case is reached when the capacity never blocks the include branch. Hence there are $O(2^n)$ node visits. In the strict worst case the time is $O(n\,2^n)$, because of the copies of the best selection, each costing $O(n)$. The space is $O(n)$: two arrays of at most $n$ identifiers, plus a call stack that never holds more than $n+1$ frames, because the search follows one branch at a time.
+
+\paragraph{Iterative DFS.} The tree is the same as for the recursive version, so there are also $O(2^n)$ node visits, and $O(n\,2^n)$ time in the strict worst case, because of the same copies. The stack never holds more than $n+1$ states: after the root, each level leaves at most one waiting sibling. With the two arrays of $n$ entries, the space is $O(n)$.
+
+\paragraph{Difference with the recursive version.} Both versions have the same theoretical complexity. Their constant factors differ: the recursive version pays one function call per node and relies on the program's call stack, which has a limited size, whereas the iterative version pushes and pops on a vector stored on the heap. The iterative version also visits the take branch first, while the recursive version visits the exclude branch first.
+
+\paragraph{BFS.} The tree has at most $2^{n+1}-1$ nodes, so there are $O(2^n)$ expansions. In this implementation a child copies the list of its parent, which has up to $n$ identifiers, so the implementation-level worst-case time is $O(n\,2^n)$. The space is dominated by the queue: when the last level is being built, the queue can hold up to $2^n$ nodes, each with a list of up to $n$ identifiers, so the space is $O(n\,2^n)$ ($O(2^n)$ if only the number of states is counted). This is exponentially more than the $O(n)$ of the DFS versions, and it is why BFS is the algorithm most likely to end with \texttt{OUT\_OF\_MEMORY}.
+
+
+\subsubsection{Dynamic Programming}
+
+\paragraph{Top-down.} There are at most $(n+1)(W+1)$ different states. Thanks to the table, each state is computed only once, in constant time (two table reads and one comparison), and every later request is a constant-time lookup. The initialisation of the table costs $\Theta(nW)$ and the reconstruction $O(n)$, so the worst-case time is $O(nW)$; the recursion only visits the states reachable from $(1,W)$, which may be fewer than $nW$, but the initialisation of the whole table is paid anyway. The space is $\Theta(nW)$ for the table, plus $O(n)$ for the call stack (at most $n+1$ levels) and for the list of selected items. The table is the main memory cost.
+
+\paragraph{Bottom-up.} The table has $(n+1)(W+1)$ cells and each one is computed in constant time, so the time is $\Theta(nW)$, plus $O(n)$ for the reconstruction. The space is $\Theta(nW)$ for the table (plus $O(n)$ for the list of items). If only the optimal value were needed, a single row of $W+1$ cells would be enough and the space would drop to $O(W)$; this is not done here because the project requires the selected items.
+
+\paragraph{Top-down versus bottom-up.} The two methods use the same recurrence and have the same worst-case complexity, but they work in opposite directions: the top-down table is indexed by the \emph{suffix} of items $i,\ldots,n$ and is filled on demand, while the bottom-up table is indexed by the \emph{prefix} $1,\ldots,i$ and is filled completely and in a fixed order. Top-down computes only the reachable states but pays for the recursive calls and the call stack; bottom-up computes every cell, with simple loops and no recursion overhead. Both allocate the whole table.
+
+
+\subsubsection{Greedy Strategies}
+\label{sec:greedy-opt}
+
+\paragraph{Complexity (common to the three strategies).} Initialising the fractions costs $O(n)$, sorting the $n$ positions with a comparison sort costs $O(n\log n)$, and the selection loop visits each position at most once with constant work per item, $O(n)$. The sort dominates, so the worst-case time is $O(n\log n)$. The space is $O(n)$: the array \texttt{order} and the array of fractions (the sorting routine may use some temporary memory, which does not change the bound). The three strategies therefore have the same theoretical complexity; they differ in the quality of the solution.
+
+\begin{proposition}
+Highest value-to-weight ratio first returns an optimal solution of the Fractional Knapsack Problem.
+\end{proposition}
+
+\begin{proof}
+Assume $w_i>0$, as in the benchmark. Number the items so that $r_1\ge r_2\ge\cdots\ge r_n$. If $\sum_i w_i\le W$, the strategy takes every item entirely, which is optimal because the values are non-negative. Otherwise the strategy fills the knapsack: it takes the items $1,\ldots,k-1$ entirely, a fraction $g_k\in(0,1]$ of item $k$, and nothing of the items $k+1,\ldots,n$, so that $\sum_i g_i w_i=W$. Write $g_i$ for the fractions of the greedy solution and $x_i$ for those of any feasible solution, and let $t=r_k$.
+\begin{itemize}[nosep]
+  \item For $i<k$: $g_i=1\ge x_i$, so $g_i-x_i\ge 0$, and $r_i\ge t$.
+  \item For $i>k$: $g_i=0$, so $g_i-x_i\le 0$, and $r_i\le t$.
+\end{itemize}
+In both cases $(g_i-x_i)\,r_i\ge (g_i-x_i)\,t$; for $i=k$ equality holds. Since $v_i=r_i w_i$,
+\[
+\sum_i (g_i-x_i)\,v_i=\sum_i (g_i-x_i)\,w_i\,r_i\;\ge\; t\sum_i (g_i-x_i)\,w_i \;=\; t\Bigl(W-\sum_i x_i w_i\Bigr)\;\ge\;0,
+\]
+because $x$ is feasible, that is, $\sum_i x_i w_i\le W$. Hence the greedy value is at least the value of every feasible solution.
+\end{proof}
+
+In words: moving capacity from an item with a higher ratio to an item with a lower ratio can only decrease the total value, so an optimal solution fills the capacity with the best ratios first. This argument does not work for the 0/1 problem, because there an item cannot be cut to fill the remaining capacity exactly.
+
+\paragraph{The three strategies on small examples.} Table~\ref{tab:greedy-examples} gives four instances on which the strategies are computed by hand. The highest ratio strategy always reaches the optimum, whereas each of the two others is strictly worse on at least one instance, which shows that neither highest value first nor lowest weight first is optimal.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}p{6.2cm}rrr@{}}
+\toprule
+Instance (weights; values; capacity) & Highest value & Lowest weight & Highest ratio \\
+\midrule
+1.\ $w=(10,20,30)$, $v=(60,100,120)$, $W=50$ & 220 & 240 & \textbf{240} \\
+2.\ $w=(1,10)$, $v=(1,100)$, $W=10$ & 100 & 91 & \textbf{100} \\
+3.\ $w=(10,1,1)$, $v=(100,90,90)$, $W=2$ & 20 & 180 & \textbf{180} \\
+4.\ $w=(2,3,4,5)$, $v=(3,20,5,14)$, $W=10$ & 36.5 & 30.8 & \textbf{37} \\
+\bottomrule
+\end{tabular}
+\caption{Total value obtained by the three greedy strategies on four small instances. The last column is the optimum of the fractional problem.}
+\label{tab:greedy-examples}
+\end{table}
+
+\subsubsection{Summary of the Theoretical Complexities}
+\label{sec:summary-complexity}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Algorithm & Paradigm & Time & Space & Optimal \\
+\midrule
+Recursive DFS & exhaustive search & $O(n\,2^n)$ & $O(n)$ & yes \\
+Iterative DFS & exhaustive search & $O(n\,2^n)$ & $O(n)$ & yes \\
+BFS & exhaustive search & $O(n\,2^n)$ & $O(n\,2^n)$ & yes \\
+Top-down DP & dynamic programming & $O(nW)$ & $O(nW)$ & yes \\
+Bottom-up DP & dynamic programming & $O(nW)$ & $O(nW)$ & yes \\
+Highest value first & greedy & $O(n\log n)$ & $O(n)$ & no \\
+Lowest weight first & greedy & $O(n\log n)$ & $O(n)$ & no \\
+Highest ratio first & greedy & $O(n\log n)$ & $O(n)$ & yes \\
+\bottomrule
+\end{tabular}
+\caption{Worst-case complexities. ``Optimal'' refers to the problem solved by the algorithm (0/1 or fractional). For BFS, the $2^n$ nodes each copy a list of up to $n$ identifiers; counting only the number of states gives $O(2^n)$. Likewise, the two DFS versions make $O(2^n)$ node visits, and the factor $n$ comes from the copies of the best selection.}
+\label{tab:complexity}
+\end{table}
+
+The table shows the two central contrasts that the experiments of Section~\ref{sec:results} examine: the exponential growth in $n$ of exhaustive search against the pseudo-polynomial $O(nW)$ of dynamic programming, and the exact greedy solution of the fractional problem, obtained in $O(n\log n)$, against the exponential cost of an exact solution of the 0/1 problem.
+
+
+\subsection{Implementation Details and Pseudocode}
+\label{sec:impl}
+
+The eight algorithms are written in C++17 and share the interface declared in a common header file (\texttt{knapsack.h}), so that all of them take the same input and return the same kind of result.
+
+\textbf{Notation.} $n$ is the number of items, $W$ the capacity, and $w_i$, $v_i$ the weight and the value of item $i$. Item identifiers go from $1$ to $n$ in the data files and in the returned solutions. The pseudocode numbers the positions of the items from $1$ to $n$ and writes $i$ both for the position of an item and for its identifier (in the benchmark, the item at position $i$ has identifier $i$); the C++ arrays are indexed from $0$, and the code returns the identifier stored in each item.
+
+\textbf{Results.} Each algorithm returns the total value, the solution (selected items, or the fraction $x_i$ of each item) and a status: \texttt{OK}, \texttt{TIMEOUT} or \texttt{OUT\_OF\_MEMORY}.
+
+\textbf{Pseudocode.} The pseudocode uses a Pascal-like notation: $\leftarrow$ is the assignment and \texttt{//} starts a comment. \texttt{Time\_expired()} compares the clock with the deadline; in the C++ code it is evaluated only from time to time (every $65\,536$ calls for the recursive DFS and the top-down DP, every $100\,000$ states for the iterative DFS, every $100$ rows for the bottom-up DP; the BFS reads it at each expansion), because reading the clock at every step would be slow. In the BFS listing, \texttt{Size\_of(node)} is the memory taken by a node (its fixed part plus four bytes per identifier of its list) and \texttt{Too\_big(m)} tells whether $m$ bytes exceed the memory limit.
+
+\subsubsection{Exhaustive Search}
+
+\paragraph{Implementation details.} The recursive DFS is a recursive lambda with one shared vector \texttt{current} for the path being explored; its recursion depth is at most $n+1$, and since the default Windows stack (1~MB) is small, the runner executes every algorithm in a thread with a 512~MB stack. The iterative DFS keeps its stack in a \texttt{std::vector}, on the heap, so that the runner counts it. In the BFS, each node carries its own vector of identifiers, because the nodes waiting in the queue belong to different branches and no path can be shared. The weights, values and capacity of the items are 32-bit integers, as in the data files; the cumulative weight, the value of a selection and the best value are 64-bit integers.
+
+\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={Recursive DFS for the 0/1 Knapsack Problem.},label={alg:rdfs}]
+Function RecursiveDFS (v, w: array[1..n] of integer; n, W: integer): Result01;
+Var best, size, bestSize, steps: integer; current, bestSel: array[1..n] of integer;
+    timedOut: boolean;
+
+  Procedure DFS (i, cap, val: integer);
+  Begin
+    If timedOut Then return; EndIf;
+    steps <- steps + 1;
+    If (steps mod 65536 = 0) and Time_expired () Then
+      timedOut <- true;  return;
+    EndIf;
+    If i > n Then
+      If val > best Then
+        best <- val;
+        bestSize <- size;
+        bestSel[1..size] <- current[1..size];
+      EndIf;
+      return;
+    EndIf;
+    DFS (i+1, cap, val);                        // EXCLUDE item i
+    If timedOut Then return; EndIf;
+    If w[i] <= cap Then                         // INCLUDE item i, only if it fits
+      size <- size + 1;  current[size] <- i;
+      DFS (i+1, cap - w[i], val + v[i]);
+      size <- size - 1;                         // backtrack
+    EndIf;
+  End;
+
+Begin
+  best <- 0;  size <- 0;  bestSize <- 0;  steps <- 0;  timedOut <- false;
+  DFS (1, W, 0);
+  If timedOut Then return (TIMEOUT); EndIf;
+  return (best, bestSel[1..bestSize], OK);
+End;
+\end{lstlisting}
+\end{minipage}
+
+\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={Iterative DFS for the 0/1 Knapsack Problem.},label={alg:idfs}]
+Function IterativeDFS (v, w: array[1..n] of integer; n, W: integer): Result01;
+Var S: stack of State; s: State; i, bestValue, steps: integer;
+    path, bestPath: array[1..n] of integer;
+Begin
+  For i <- 1 To n Do  path[i] <- 0;  bestPath[i] <- 0;  Done;
+  bestValue <- 0;  steps <- 0;
+  Push (S, State (next=1, weight=0, value=0, took=0));
+  While not Is_empty (S) Do
+    steps <- steps + 1;
+    If (steps mod 100000 = 0) and Time_expired () Then return (TIMEOUT); EndIf;
+    s <- Pop (S);
+    If s.next > 1 Then path[s.next - 1] <- s.took; EndIf;
+    If s.next = n + 1 Then
+      If s.value > bestValue Then
+        bestValue <- s.value;
+        bestPath <- path;
+      EndIf;
+    Else
+      i <- s.next;
+      Push (S, State (i+1, s.weight, s.value, 0));                    // SKIP item i
+      If s.weight + w[i] <= W Then
+        Push (S, State (i+1, s.weight + w[i], s.value + v[i], 1));    // TAKE item i
+      EndIf;
+    EndIf;
+  Done;
+  return (bestValue, {i : bestPath[i] = 1}, OK);
+End;
+\end{lstlisting}
+\end{minipage}
+
+\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={BFS for the 0/1 Knapsack Problem.},label={alg:bfs}]
+Function BFS (v, w: array[1..n] of integer; n, W: integer): Result01;
+Var Q: queue of Node; root, node, child: Node; i, bestValue, memory_used: integer; bestSel: list of integer;
+Begin
+  bestValue <- 0;  bestSel <- empty;
+  root <- Node (level=0, weight=0, value=0, sel=empty);
+  Enqueue (Q, root);  memory_used <- Size_of (root);
+  While not Is_empty (Q) Do
+    If Time_expired () Then return (bestValue, bestSel, TIMEOUT); EndIf;
+    node <- Dequeue (Q);
+    memory_used <- memory_used - Size_of (node);
+    If node.value > bestValue Then
+      bestValue <- node.value;  bestSel <- node.sel;
+    EndIf;
+    If node.level < n Then
+      i <- node.level + 1;
+      child <- Node (i, node.weight, node.value, node.sel);                          // EXCLUDE
+      If Too_big (memory_used + Size_of (child)) Then
+        return (bestValue, bestSel, OUT_OF_MEMORY);
+      EndIf;
+      Enqueue (Q, child);  memory_used <- memory_used + Size_of (child);
+      If node.weight + w[i] <= W Then
+        child <- Node (i, node.weight + w[i], node.value + v[i], node.sel + {i});    // INCLUDE
+        If Too_big (memory_used + Size_of (child)) Then
+          return (bestValue, bestSel, OUT_OF_MEMORY);
+        EndIf;
+        Enqueue (Q, child);  memory_used <- memory_used + Size_of (child);
+      EndIf;
+    EndIf;
+  Done;
+  return (bestValue, bestSel, OK);
+End;
+\end{lstlisting}
+\end{minipage}
+
+\subsubsection{Dynamic Programming}
+
+\paragraph{Implementation details.} Both programs compute the size of their table, $(n+1)(W+1)\times 8$ bytes, with 64-bit arithmetic before allocating it, since this number can exceed $2^{31}$, and they return \texttt{OUT\_OF\_MEMORY} if it is above the memory limit. The top-down table is a single flat vector of $(n+1)(W+1)$ 64-bit integers indexed by $i(W+1)+c$ and initialised to $-1$; a step counter is used for the time check. The bottom-up table is a vector of $n+1$ vectors of $W+1$ 64-bit integers initialised to $0$, which gives the base cases $T[0][c]=0$ and $T[i][0]=0$.
+
+\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={Top-down dynamic programming (memoization).},label={alg:topdown}]
+Function TopDownDP (v, w: array[1..n] of integer; n, W: integer): Result01;
+Var dp: array[1..n+1, 0..W] of integer; S: list of integer; i, c, best, steps: integer;
+    timedOut: boolean;
+
+  Function Solve (i, c: integer): integer;
+  Var res: integer;
+  Begin
+    If timedOut Then return 0; EndIf;
+    If i > n Then return 0; EndIf;
+    If dp[i,c] != -1 Then return dp[i,c]; EndIf;       // already computed
+    steps <- steps + 1;
+    If (steps mod 65536 = 0) and Time_expired () Then
+      timedOut <- true;  return 0;
+    EndIf;
+    res <- Solve (i+1, c);                             // SKIP item i
+    If w[i] <= c Then                                  // TAKE item i, if it fits
+      res <- Max (res, v[i] + Solve (i+1, c - w[i]));
+    EndIf;
+    If timedOut Then return 0; EndIf;                  // do not store a partial result
+    dp[i,c] <- res;
+    return res;
+  End;
+
+Begin
+  If (n+1)*(W+1) cells do not fit in the memory limit Then return (OUT_OF_MEMORY); EndIf;
+  dp[i,c] <- -1  for all i in 1..n+1 and c in 0..W;
+  steps <- 0;  timedOut <- false;
+  best <- Solve (1, W);
+  If timedOut Then return (TIMEOUT); EndIf;
+  c <- W;  S <- empty;
+  For i <- 1 To n Do
+    If Solve (i, c) != Solve (i+1, c) Then
+      S <- S + {i};  c <- c - w[i];
+    EndIf;
+  Done;
+  return (best, S, OK);
+End;
+\end{lstlisting}
+\end{minipage}
+
+\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={Bottom-up dynamic programming (tabulation).},label={alg:bottomup}]
+Function BottomUpDP (v, w: array[1..n] of integer; n, W: integer): Result01;
+Var T: array[0..n, 0..W] of long integer; S: list of integer; i, c: integer;
+Begin
+  If (n+1)*(W+1)*8 bytes do not fit in the memory limit Then
+    return (OUT_OF_MEMORY);
+  EndIf;
+  For c <- 0 To W Do T[0,c] <- 0; Done;
+  For i <- 1 To n Do
+    If (i mod 100 = 0) and Time_expired () Then return (TIMEOUT); EndIf;
+    T[i,0] <- 0;
+    For c <- 1 To W Do
+      T[i,c] <- T[i-1,c];                              // SKIP item i
+      If w[i] <= c Then                                // TAKE item i, if it fits
+        T[i,c] <- Max (T[i,c], T[i-1, c - w[i]] + v[i]);
+      EndIf;
+    Done;
+  Done;
+  c <- W;  S <- empty;
+  For i <- n Downto 1 Do
+    If T[i,c] != T[i-1,c] Then
+      S <- S + {i};  c <- c - w[i];
+    EndIf;
+  Done;
+  return (T[n,W], S, OK);
+End;
+\end{lstlisting}
+\end{minipage}
+
+\subsubsection{Greedy Strategies}
+
+\paragraph{Implementation choice.} The algorithms do not rearrange the items. They sort an array \texttt{order} of positions $1,\ldots,n$, using the criterion of the item at each position as the sort key. The arrays of weights, values and fractions are never moved, so the fraction $x_i$ stays attached to item $i$ and is returned in the original order of the input. Sorting only integers also avoids copying items.
+
+\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={Template shared by the three greedy strategies: the knapsack is filled in the order given.},label={alg:greedy}]
+Function FillKnapsack (order, v, w: array[1..n] of integer; n, W: integer): ResultFrac;
+Var i, k: integer; remain, total: real; x: array[1..n] of real;
+Begin
+  For i <- 1 To n Do  x[i] <- 0;  Done;
+  remain <- W;  total <- 0;
+  For k <- 1 To n Do
+    If remain <= 0 Then return (total, x, OK); EndIf;
+    i <- order[k];
+    If w[i] <= remain Then
+      x[i] <- 1;  total <- total + v[i];  remain <- remain - w[i];
+    Else                                                  // only a fraction fits
+      x[i] <- remain / w[i];  total <- total + x[i] * v[i];  remain <- 0;
+    EndIf;
+  Done;
+  return (total, x, OK);
+End;
+\end{lstlisting}
+\end{minipage}
+
+\begin{minipage}{\linewidth}
+\begin{lstlisting}[caption={The three greedy strategies: only the ranking criterion changes.},label={alg:greedy3}]
+Function GreedyValue (v, w: array[1..n] of integer; n, W: integer): ResultFrac;
+Begin
+  order <- Sort_positions (decreasing v[i]);        // ties: smaller item id first
+  return FillKnapsack (order, v, w, n, W);          // items with v[i] <= 0 are skipped
+End;
+
+Function GreedyWeight (v, w: array[1..n] of integer; n, W: integer): ResultFrac;
+Begin
+  order <- Sort_positions (increasing w[i]);        // ties: smaller item id first
+  return FillKnapsack (order, v, w, n, W);
+End;
+
+Function GreedyRatio (v, w: array[1..n] of integer; n, W: integer): ResultFrac;
+Begin
+  order <- Sort_positions (decreasing v[i]/w[i]);   // i before j if v[i]*w[j] > v[j]*w[i]; ties: smaller id
+  return FillKnapsack (order, v, w, n, W);          // items with v[i] <= 0 are skipped
+End;
+\end{lstlisting}
+\end{minipage}
+
+The first and the third implementations skip the items whose value is not positive, which cannot improve the total and come last in their order anyway; the lowest-weight implementation does not need this test, because all the values of the benchmark are positive. The fractions are computed in floating point (\texttt{double}) and the remaining capacity is a 64-bit integer.
+
+% ============================================================
+%  5. EXPERIMENTAL SETUP
+% ============================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Benchmark Datasets}
+
+The experiments use the benchmark provided by the professor. It contains 15 problem sizes, $n\in\{10, 20, 30, 50, 75, 100, 150, 250, 400, 650, 1000, 1600, 2500, 4000, 10000\}$ items, with 1000 instances for each size, that is 15\,000 instances in total. For each size, the instances are stored in two CSV files: \texttt{instances\_nXXXX.csv} has one line per instance (identifier, family, $n$, replicate number and capacity $W$), and \texttt{items\_nXXXX.csv} has one line per item (instance identifier, item index starting at 1, weight and profit; the profit is the value $v_i$ of this report). Weights and values are integers between 1 and 1000, and the capacities range from a few hundred to more than a million. The instances of different sizes are separate random datasets: the items of one size are not the first items of the next one.
+
+For each size, the 1000 instances are divided equally into ten \emph{families} of 100 instances, which differ in the relation between the weights and the values and in the size of the capacity (Table~\ref{tab:families}). The families make the problem easy or hard for the different algorithms: for example, the capacity changes the size of the dynamic-programming table, and the correlation between weight and value changes the quality of the greedy strategies.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lp{10.2cm}@{}}
+\toprule
+Family & Main characteristic (as observed in the data) \\
+\midrule
+uncorrelated & weights and values are independent random numbers \\
+weakly correlated & the value is close to the weight (difference of at most about 100) \\
+strongly correlated & value $=$ weight $+\,100$ \\
+subset sum & value $=$ weight \\
+inverse strongly correlated & value $=$ weight $-\,100$ \\
+almost equal weights & the weights are all in a narrow interval, the values are random \\
+multiple optima & identical items, so many different selections have the same value \\
+greedy trap & very small capacity compared with the weights, so only a few items fit \\
+small capacity & random items, capacity of about 10\,\% of the total weight \\
+large capacity & random items, capacity of about 90\,\% of the total weight \\
+\bottomrule
+\end{tabular}
+\caption{The ten families of instances of the benchmark.}
+\label{tab:families}
+\end{table}
+
+\paragraph{Instances used.} Running every algorithm on all 15\,000 instances was not possible in the time available, because each failing instance costs the whole time limit. We therefore run every algorithm on the same instances: the first two replicates of each of the ten families, that is 20 instances per size.
+
+\subsection{Experimental Environment}
+
+All the official runs were executed on a single laptop with an 11th-generation Intel Core H-series processor, 16~GB of memory, and Windows 11. Every algorithm is a separate C++17 program, compiled with g++ 16.2.0 and the same options \texttt{-O2 -std=c++17}. Using the same machine and the same compilation options for the eight algorithms makes the measured times comparable.
+
+\subsection{Experimental Protocol}
+
+\paragraph{Common runner.} The eight programs include the same benchmark runner (a header file). It reads the instances, calls the algorithm, measures the time and the memory, checks the solution and writes one result line per instance, so that all the algorithms are measured in exactly the same way.
+
+\paragraph{Time.} The time of an instance is the mean of $R=3$ runs, measured with the high-resolution clock of the C++ standard library. The greedy algorithms take only microseconds, which is too short for the clock to measure a single call reliably, so the runner times a batch of calls and divides by the number of calls.
+
+\paragraph{Time limit.} A run is stopped after 15 seconds, for all the algorithms that check the time limit (the three exhaustive-search algorithms and the two dynamic-programming algorithms); the greedy algorithms need no limit. The bottom-up DP checks it only every 100 rows, so the limit is never tested when $n<100$. The result is then recorded as \texttt{TIMEOUT}: no execution time is recorded for it, no time is estimated, and the run is not repeated. A \texttt{TIMEOUT} or an \texttt{OUT\_OF\_MEMORY} is a result and not an error: it shows the size at which an algorithm becomes impractical.
+
+\paragraph{Memory limit.} The runner counts every allocation made by the algorithm (vectors, queues, tables) and refuses an allocation that would take the total above 2048~MB. The result is then recorded as \texttt{OUT\_OF\_MEMORY}. In addition, the two dynamic-programming algorithms compute the size of their table before allocating it, and BFS keeps a running estimate of the size of its queue and checks it before each enqueue. The memory limit protects the computer: without it, BFS (whose queue can double at every item) and dynamic programming with a large capacity could use all the memory.
+
+\paragraph{Larger sizes.} If every instance of a size ends with \texttt{TIMEOUT} or \texttt{OUT\_OF\_MEMORY}, the larger sizes may be skipped. BFS was run only for $n=10$ and $n=20$: we stopped it there, and no result was measured for larger sizes.
+
+\paragraph{Verification of the solutions.} The runner checks every returned solution. For the 0/1 problem, the selected items must be distinct, their total weight must not exceed $W$, and their values must add up to the reported value. For the fractional problem, each fraction must be between 0 and 1, the total weight must not exceed $W$, and the fractions must give the reported value. A solution that fails the check is marked as invalid. In addition, we compared the values of the five 0/1 algorithms on the solved instances and found no difference, and the highest-ratio strategy gives the optimal value of the fractional problem, which is an upper bound for the 0/1 optimum. No reference solutions were available to us (the professor keeps them), so these checks are our verification.
+
+\subsection{Evaluation Metrics}
+
+For each instance and each algorithm, the following measures are recorded.
+
+\begin{itemize}[nosep]
+  \item \textbf{Execution time} (ms): mean over the repetitions.
+  \item \textbf{Value} of the solution found, and the selected items (with their fractions for the fractional problem).
+  \item \textbf{Memory} (KB): the runner records two measures. The first, \texttt{heap\_kb}, is the \emph{peak memory allocated by the algorithm} (vectors, queues, tables) during one run on the instance, not counting the instance itself; it is measured separately for each instance and is the measure used to compare the algorithms. It does not include the call stack used by the recursive algorithms. The second, \texttt{memory\_kb}, is the peak memory of the whole program so far, including its baseline and the call stack; it never decreases, so it is only used as a rough check.
+  \item \textbf{Status}: \texttt{OK}, \texttt{TIMEOUT} or \texttt{OUT\_OF\_MEMORY}, and the result of the verification of the solution.
+\end{itemize}
+
+To compare the quality of the three greedy strategies, we use the relative gap to the value $V_{\mathrm{ratio}}$ of the highest-ratio strategy, which is optimal for the fractional problem: $\text{gap}=(V_{\mathrm{ratio}}-V)/V_{\mathrm{ratio}}$, where $V$ is the value of the strategy considered. A gap of 0 means that the strategy found the optimum.
+
+\paragraph{Limits of the protocol.} The results come from a subset of the instances and from a single machine.
+
+
+% ============================================================
+%  6. EXPERIMENTAL RESULTS AND COMPARATIVE ANALYSIS
+% ============================================================
+\section{Experimental Results and Comparative Analysis}
+\label{sec:results}
+
+\subsection{Experimental Results}
+
+Times are means over the \emph{solved} instances only. When few instances are solved, they are the easiest ones, so a mean can stay small or even decrease when $n$ grows; it must be read together with the number of solved instances.
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+$n$ & Rec. DFS & Iter. DFS & BFS & Top-Down & Bottom-Up \\
+\midrule
+10 & 0.0144 & 0.0308 & 0.2189 & 0.1389 & 0.1887 \\
+20 & 7.9 & 48.9 & 431 & 9.2 & 0.8687 \\
+30 & 4845 (9) & 0.6046 (4) & n.r. & 31.2 & 2.1 \\
+50 & 4374 (3) & 0.0298 (2) & n.r. & 52.7 & 7.1 \\
+75 & 0.0321 (2) & 0.0563 (2) & n.r. & 144 & 47.2 \\
+100 & 0.0437 (2) & 0.1547 (2) & n.r. & 235 & 120 \\
+150 & 0.1104 (2) & 0.2199 (2) & n.r. & 227 & 201 \\
+250 & 0.3402 (2) & 1.5 (2) & n.r. & 530 & 237 \\
+400 & 0.9723 (2) & 3.1 (2) & n.r. & 1422 & 548 \\
+650 & 7.6 (2) & 4.3 (2) & n.r. & 4594 (14) & 1665 \\
+1000 & 6.3 (2) & 21.4 (2) & n.r. & 4694 (6) & 1925 (7) \\
+1600 & 17.3 (2) & 78.5 (2) & n.r. & 4420 (4) & 2561 (4) \\
+2500 & 43.7 (2) & 231 (2) & n.r. & 3316 (3) & 1254 (3) \\
+4000 & 189 (2) & 483 (2) & n.r. & 115 (2) & 19.3 (2) \\
+10000 & 804 (2) & 999 (2) & n.r. & 357 (2) & 36.1 (2) \\
+\bottomrule
+\end{tabular}
+\caption{Mean execution time (ms) of the 0/1 algorithms over the solved instances. A number in brackets is the number of solved instances out of 20 (none: all 20); -- means none solved; n.r.\ means not run.}
+\label{tab:times01}
+\end{table}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{graph1_exhaustive.pdf}
+\caption{Graph 1: exhaustive search (time and number of solved instances).}
+\label{fig:ex}
+\end{figure}
+
+Graph 1 shows exponential growth. From $n=10$ to $n=20$ the mean time is multiplied by about 550 (recursive DFS), 1600 (iterative DFS) and 2000 (BFS), the same order of magnitude as the factor $2^{10}=1024$ between the two decision trees. At $n=30$ the recursive DFS solves 9 instances and the iterative DFS 4. From $n=75$ both solve only 2 instances per size, those of the greedy-trap family: the capacity is so small that few include branches are feasible, so only a tiny part of the tree is explored. BFS was run only up to $n=20$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{graph2_dp.pdf}
+\caption{Graph 2: top-down and bottom-up dynamic programming.}
+\label{fig:dp}
+\end{figure}
+
+Graph 2 follows the $O(nW)$ cost. Bottom-up solves all instances up to $n=650$, top-down only 14 of 20 at $n=650$ (6 time limits). At $n=1000$ they solve 7 and 6 instances. The drop of the mean time at $n=4000$ and $10000$ is not a speed-up: only the two instances with a very small capacity ($W\approx 630$) are still solved.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{graph3_exhaustive_vs_dp.pdf}
+\caption{Graph 3: exhaustive search and dynamic programming.}
+\label{fig:cmp}
+\end{figure}
+
+Graph 3 shows that on very small instances exhaustive search is competitive: at $n=10$ the recursive DFS takes 0.014~ms and the bottom-up DP 0.19~ms, because filling a table of about $nW$ cells costs more than visiting about $2^{10}$ nodes. At $n=20$ the order is reversed for the bottom-up DP (0.87~ms against 7.9~ms), and from $n=30$ only the DP algorithms solve all instances.
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+$n$ & Highest value & Lowest weight & Highest ratio \\
+\midrule
+10 & 0.0009 & 0.0006 & 0.0004 \\
+20 & 0.0053 & 0.0016 & 0.0009 \\
+30 & 0.0088 & 0.0087 & 0.0026 \\
+50 & 0.0071 & 0.0121 & 0.0114 \\
+75 & 0.0107 & 0.0099 & 0.0308 \\
+100 & 0.0148 & 0.0120 & 0.0228 \\
+150 & 0.0186 & 0.0208 & 0.0347 \\
+250 & 0.0281 & 0.0322 & 0.0360 \\
+400 & 0.0408 & 0.0611 & 0.0504 \\
+650 & 0.0659 & 0.0771 & 0.0869 \\
+1000 & 0.1637 & 0.1701 & 0.2060 \\
+1600 & 0.4057 & 0.3158 & 0.6687 \\
+2500 & 0.8388 & 0.7389 & 0.7086 \\
+4000 & 0.9960 & 1.3 & 1.3 \\
+10000 & 3.2 & 3.2 & 3.7 \\
+\bottomrule
+\end{tabular}
+\caption{Mean execution time (ms) of the greedy strategies (all instances solved).}
+\label{tab:timesg}
+\end{table}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{graph4_greedy.pdf}
+\caption{Graph 4: the three greedy strategies.}
+\label{fig:greedy}
+\end{figure}
+
+In Graph 4 the three curves are close: all strategies sort the items and then scan them once, $O(n\log n)$. The mean time goes from about 0.001~ms at $n=10$ to 3--4~ms at $n=10000$. The differences between the curves at small and medium sizes are very short times, where measurement noise is important.
+
+\subsection{Comparative Analysis and Discussion}
+\subsubsection{Exhaustive Search}
+
+\textbf{Same optimal value?} Yes, on every instance that two or more of them solved. All five 0/1 algorithms agree wherever they can be compared.
+
+\textbf{Recursive and iterative DFS.} Their theoretical complexities are the same: $O(2^n)$ node visits, $O(n\,2^n)$ time in the strict worst case, and $O(n)$ memory. In practice the recursive version is faster: 7.9~ms against 48.9~ms at $n=20$. A likely reason (we did not profile the programs) is that the iterative version stores and reads each state in an explicit stack, which costs more than the function calls handled by the compiler and the processor.
+
+\textbf{DFS and BFS memory.} DFS keeps one path of the tree, so its memory grows linearly: the peak allocation of the iterative version goes from 0.49~KB at $n=10$ to 0.89~KB at $n=20$ (the recursive version also uses the call stack, which is not counted). BFS stores a whole level, up to $2^n$ nodes: from 35.8~KB to 53\,785~KB on average, a factor of about 1500, with a maximum of about 107~MB at $n=20$.
+
+\textbf{Effect of $n$.} Each additional item can double the tree, so the time grows exponentially, as measured between $n=10$ and $n=20$.
+
+\textbf{When is it impractical?} With a limit of 15~s, DFS is no longer reliable at $n=30$ (less than half of the instances solved). The later successes come from the particular capacity of one family, not from the algorithm scaling. For BFS we have no measurement above $n=20$; since its memory is exponential, we expect it to reach the limits quickly on general instances, but this was not tested.
+
+\subsubsection{Dynamic Programming}
+
+\textbf{Same value?} Yes, on all instances solved by both.
+
+\textbf{Memoization and tabulation.} Memoization computes only the states that are reached, but pays for recursive calls and uses the call stack. Tabulation is a simple loop without recursion, but computes every cell, even useless ones. In both of our versions the measured peak memory is almost the same (for example 530~MB at $n=650$ on the instances solved by both), so memoization did not save allocated memory here.
+
+\textbf{Is one always faster?} No. On the 210 instances solved by both, top-down is faster on 41 and bottom-up on 169. On average bottom-up is faster, for example 0.87~ms against 9.2~ms at $n=20$ and 1.2~s against 4.6~s at $n=650$.
+
+\textbf{Effect of the capacity.} Time and memory grow with the number of cells $(n+1)(W+1)$. For the solved bottom-up runs, the correlation between this number and the time is 0.94, and the allocated memory is proportional to it (8 bytes per cell).
+
+\textbf{Why larger instances than exhaustive search?} There are only $(n+1)(W+1)$ different subproblems, and each is solved once, while exhaustive search explores up to $2^n$ selections and solves the same subproblem many times.
+
+\textbf{Very large $W$?} No. $O(nW)$ is \emph{pseudo-polynomial}: it grows with the value of $W$, which is exponential in the number of bits of $W$. From $n=1000$, many instances end with \texttt{OUT\_OF\_MEMORY}: the table would exceed 2048~MB.
+
+\subsubsection{Exhaustive Search versus Dynamic Programming}
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Algorithm & Worst-case time & Space & Peak memory, $n=20$ & All 20 solved up to \\
+\midrule
+Recursive DFS & $O(n\,2^n)$ & $O(n)$ & 0.14~KB + call stack & $n=20$ \\
+Iterative DFS & $O(n\,2^n)$ & $O(n)$ & 0.89~KB & $n=20$ \\
+BFS & $O(n\,2^n)$ & $O(n\,2^n)$ & 53\,785~KB & $n=20$ (not run further) \\
+Top-Down DP & $O(nW)$ & $O(nW)$ & 775~KB & $n=400$ \\
+Bottom-Up DP & $O(nW)$ & $O(nW)$ & 813~KB & $n=650$ \\
+\bottomrule
+\end{tabular}
+\caption{Theory and measurements (mean peak allocation).}
+\label{tab:vs}
+\end{table}
+
+The measurements agree with the theory: exhaustive search depends mainly on $n$ and becomes impractical around $n=30$, whereas DP depends on the product $nW$ and fails when this product is large. DFS remains the choice when memory is very limited, or when $W$ is huge and $n$ very small. All solutions passed the verification of the runner.
+
+\subsubsection{Fractional Knapsack}
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Family (30 instances each) & Highest value & Lowest weight \\
+\midrule
+uncorrelated & 9.3 & 13.5 \\
+weakly correlated & 7.6 & 9.1 \\
+strongly correlated & 15.5 & 0.0 \\
+subset sum & 0.0 & 0.0 \\
+inverse strongly correlated & 0.0 & 15.9 \\
+almost equal weights & 0.0 & 29.8 \\
+multiple optima & 0.0 & 0.0 \\
+greedy trap & 0.0 & 0.1 \\
+small capacity & 49.3 & 12.1 \\
+large capacity & 0.6 & 4.7 \\
+\midrule
+All instances (mean / maximum) & 8.2 / 77.2 & 8.5 / 43.6 \\
+\bottomrule
+\end{tabular}
+\caption{Mean gap (\%) to the highest-ratio strategy.}
+\label{tab:gap}
+\end{table}
+
+\textbf{Same solution?} No: the three strategies select exactly the same items and fractions on only 30 of the 300 instances.
+
+\textbf{Highest total value?} The ratio strategy: it is never beaten. Highest value reaches the same value on 128 instances and lowest weight on 90.
+
+\textbf{Is highest value first optimal?} No (mean gap 8.2\,\%, maximum 77.2\,\%). A valuable item can be so heavy that it fills the knapsack while several lighter items are worth more together. The gap is largest for the small-capacity family.
+
+\textbf{Is lowest weight first optimal?} No (mean gap 8.5\,\%, maximum 43.6\,\%). A light item can have very little value.
+
+Some families are special cases. With value $=$ weight (subset sum) every order is optimal. With value $=$ weight $+100$, the lightest item has the best ratio, so lowest weight is optimal; with value $=$ weight $-100$, the most valuable item has the best ratio, so highest value is optimal.
+
+\textbf{Why is the ratio strategy optimal?} Each unit of capacity should receive the highest available value per unit of weight. If an optimal solution used some capacity for an item of lower ratio while an item of higher ratio was not fully taken, exchanging the same weight between them would not decrease the value. Repeating the exchange gives the greedy solution (see the proof in Section~\ref{sec:design}).
+
+\textbf{Same theoretical complexity?} Yes: $O(n\log n)$ for the sort plus $O(n)$ for the scan.
+
+\textbf{Significant difference in time?} No clear difference: the three means are of the same order at every size (Table~\ref{tab:timesg}).
+
+% ============================================================
+%  7. CONCLUSION
+% ============================================================
+\section{Conclusion}
+
+We implemented eight algorithms and compared them on 20 instances per size. The five 0/1 algorithms returned the same value wherever they could be compared. Exhaustive search is simple and exact but exponential: on general instances it stops being practical around $n=30$; DFS needs very little memory, while BFS needs a lot. Dynamic programming solves much larger instances, and bottom-up was usually faster than top-down, but its pseudo-polynomial cost makes it fail when $nW$ is large. For the fractional problem, only the value-to-weight ratio strategy guarantees the optimum, at practically the same cost as the two others.
+
+\textbf{Limitations.} We used a subset of the benchmark, one machine and no reference solutions; BFS was not run above $n=20$; the bottom-up DP does not check the time limit below $n=100$; and means over solved instances favour the easy ones.
+
+\textbf{Lessons learned.} A worst-case complexity does not describe every instance (greedy-trap instances with 10\,000 items were solved by DFS), and time alone is not enough to compare algorithms: memory and the number of solved instances matter too.
+
+% ============================================================
+%  8. CONTRIBUTIONS OF THE TEAM MEMBERS
+% ============================================================
+\section{Contributions of the Team Members}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}llll@{}}
+\toprule
+Member & Name & 0/1 Knapsack & Fractional Knapsack \\
+\midrule
+Member 1 & HAMIDI Assala & Recursive DFS, Top-Down DP & -- \\
+Member 2 & ABBAD Hanane & Iterative DFS & Lowest Weight First \\
+Member 3 & MASSOUTER Meriem & BFS & Highest Value First \\
+Member 4 & BANOUN Lydia & Bottom-Up DP & Highest Ratio First \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In addition to the algorithms, the members had the following shared responsibilities.
+\begin{itemize}[nosep]
+  \item \textbf{Member 1:} the shared format of the data and of the interface of the algorithms, and the coordination of the verification of the solutions; a short report on the Recursive DFS and Top-Down DP algorithms, used in Sections~\ref{sec:design} and~\ref{sec:analysis}.
+  \item \textbf{Member 2:} the benchmark runner (reading of the instances, repetition and averaging of the times, time limit, checking of the solutions), the memory measurement, the testing of the algorithms of the other members, and the writing of this report.
+  \item \textbf{Member 3:} a short report on the BFS and Highest Value First algorithms, used in Sections~\ref{sec:design} and~\ref{sec:analysis}. No other shared task was assigned, because BFS is the algorithm that needs the most memory and time; Member 1 was available to help with it if needed.
+  \item \textbf{Member 4:} the result tables and the graphs; a short report on the Bottom-Up DP and Highest Ratio First algorithms, used in Sections~\ref{sec:design} and~\ref{sec:analysis}.
+\end{itemize}
+
+\end{document}
